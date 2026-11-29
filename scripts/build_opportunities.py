@@ -1,6 +1,6 @@
 """Build public, licensed POI snapshots; never query suppliers with a visitor's GPS."""
 import argparse, csv, datetime as dt, gzip, hashlib, html, io, json, re, time, subprocess
-import urllib.parse, urllib.request
+import urllib.parse, urllib.request, tempfile, os
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -20,10 +20,10 @@ def download_osm():
             response=subprocess.run([
                 'curl','--fail','--silent','--show-error','--location',
                 '--proto','=https','--proto-redir','=https','--ipv4',
-                '--connect-timeout','12','--max-time','180','--max-filesize','40000000',
+                '--connect-timeout','12','--max-time','60','--max-filesize','40000000',
                 '--user-agent','WENARE-opportunities/1.0 (public snapshot builder)',
                 '--get','--data-urlencode','data='+OSM_QUERY,endpoint,
-            ],check=True,stdout=subprocess.PIPE,stderr=subprocess.PIPE,timeout=190)
+            ],check=True,stdout=subprocess.PIPE,stderr=subprocess.PIPE,timeout=70)
             raw=response.stdout
             if len(raw)>40_000_000: raise ValueError('OSM source exceeds bounded download')
             payload=json.loads(raw)
@@ -33,8 +33,12 @@ def download_osm():
             print('OSM_FETCH_OK',endpoint,len(raw),flush=True)
             return raw,endpoint
         except (OSError,subprocess.SubprocessError,ValueError) as error:
-            errors.append(endpoint+': '+type(error).__name__)
-            print('OSM_FETCH_FAILED',endpoint,type(error).__name__,flush=True)
+            detail = type(error).__name__ + (': curl_exit='+str(error.returncode) if isinstance(error,subprocess.CalledProcessError) else '')
+            if isinstance(error,subprocess.CalledProcessError):
+                status=re.search(rb'(?:error: |code: )(4[0-9]{2}|5[0-9]{2})',error.stderr or b'')
+                if status: detail+=' http_status='+status.group(1).decode()
+            errors.append(endpoint+': '+detail)
+            print('OSM_FETCH_FAILED',endpoint,detail,flush=True)
     raise RuntimeError('No complete regional OSM response: '+'; '.join(errors))
 
 def digest(raw): return hashlib.sha256(raw).hexdigest()
@@ -46,7 +50,7 @@ def safe_url(value):
         u=urllib.parse.urlsplit(str(value or '').strip())
         return u.geturl() if u.scheme in ('https','http') and u.hostname and not u.username and not u.password else ''
     except ValueError: return ''
-def download(url, timeout=60):
+def download(url, timeout=20):
     for attempt in range(3):
         try:
             req=urllib.request.Request(url,headers={'User-Agent':'WENARE-opportunities/1.0 (public snapshot builder)','Accept-Encoding':'identity'})
@@ -152,37 +156,80 @@ def validate(entries):
         if not safe_url(p['url']): raise ValueError('Unsafe URL')
     return True
 
+def previous_snapshot(target):
+    if not (target/'manifest.json').exists(): return None, []
+    manifest=json.loads((target/'manifest.json').read_bytes()); entries=[]
+    if manifest.get('schemaVersion')!=1: raise ValueError('Invalid previous schema')
+    collected=dt.datetime.fromisoformat(manifest['collectedAt'])
+    if collected.tzinfo is None or collected>dt.datetime.now(dt.timezone.utc)+dt.timedelta(minutes=5):
+        raise ValueError('Invalid previous collection date')
+    for cat in CATEGORIES:
+        meta=manifest['categories'][cat]
+        if meta['file']!=cat+'.json': raise ValueError('Invalid previous path')
+        raw=(target/meta['file']).read_bytes()
+        payload=json.loads(raw)
+        if len(raw)!=meta['bytes'] or digest(raw)!=meta['sha256'] or payload.get('schemaVersion')!=1 or payload.get('category')!=cat or len(payload['items'])!=meta['count']:
+            raise ValueError('Corrupt previous snapshot: '+cat)
+        entries+=payload['items']
+    validate(entries)
+    return manifest,entries
+
+
+def acquire_source(name, acquire, previous, old_entries, attempted):
+    try:
+        rows,meta=acquire()
+        if not rows: raise ValueError('Empty source')
+        validate(rows)
+        return rows,{**meta,'collectedAt':attempted,'lastAttemptAt':attempted,'status':'fresh'}
+    except (OSError,ValueError,TypeError,AttributeError,KeyError,StopIteration,RuntimeError,subprocess.SubprocessError) as error:
+        # Do not emit response bodies, query strings or potentially sensitive stderr.
+        diagnostic=type(error).__name__
+        if isinstance(error,urllib.error.HTTPError): diagnostic+=': http_status='+str(error.code)
+        if name=='osm' and isinstance(error,RuntimeError): diagnostic=str(error)
+        rows=[row for row in old_entries if row['source']==name]
+        if not previous or name not in previous['sources'] or not rows:
+            raise RuntimeError('Source unavailable without verified fallback: '+name+' '+diagnostic) from error
+        meta=previous['sources'][name]
+        collected=meta.get('collectedAt',previous['collectedAt'])
+        date=dt.datetime.fromisoformat(collected)
+        if date.tzinfo is None or date>dt.datetime.fromisoformat(attempted): raise ValueError('Invalid fallback date')
+        return rows,{**meta,'collectedAt':collected,'lastAttemptAt':attempted,'status':'fallback','error':diagnostic}
+
+
 def main():
     parser=argparse.ArgumentParser();parser.add_argument('--source-dir',type=Path);args=parser.parse_args()
     cache=args.source_dir or ROOT/'.cache'/'opportunities';cache.mkdir(parents=True,exist_ok=True)
-    osm_endpoint=None
-    if not args.source_dir:
-        data=json.loads(download(DATASET));resource=next(r for r in data['resources'] if r['title']=='datatourisme-reg-idf.csv')
-        if data.get('license') not in ('fr-lo','etalab-2.0'):raise ValueError('Tourism license changed')
-        (cache/'datatourisme-idf.csv').write_bytes(download(resource['url']))
-        (cache/'datatourisme-meta.json').write_text(json.dumps({'url':resource['url'],'modified':resource['last_modified'],'license':data['license'],'resource':resource['id']}))
-        osm_raw,osm_endpoint=download_osm()
-        (cache/'osm-idf.json').write_bytes(osm_raw)
-    now=dt.datetime.now(dt.timezone.utc);collected=now.isoformat();raw=(cache/'datatourisme-idf.csv').read_bytes();meta=json.loads((cache/'datatourisme-meta.json').read_text())
-    entries=tourism_rows(raw)+osm_rows(json.loads((cache/'osm-idf.json').read_bytes()))
-    sources={
-      'datatourisme':{'name':'DATAtourisme — producteurs touristiques territoriaux','license':'Licence Ouverte 2.0','licenseUrl':'https://www.etalab.gouv.fr/licence-ouverte-open-licence/','url':meta['url'],'modified':meta['modified'],'sha256':digest(raw),'coverage':'Île-de-France, couverture touristique partielle'},
-      'osm':{'name':'© les contributeurs OpenStreetMap','license':'ODbL 1.0','licenseUrl':'https://www.openstreetmap.org/copyright','url':'https://www.openstreetmap.org','sha256':digest((cache/'osm-idf.json').read_bytes()),'coverage':'Île-de-France, saisie contributive partielle'},
-      'paris':{'name':'Ville de Paris / Eau de Paris','license':'ODbL 1.0','licenseUrl':'https://opendata.paris.fr/pages/conditions-generales-dutilisation/','url':'https://opendata.paris.fr/','coverage':'Paris uniquement, équipements déclarés en service'}
-    }
-    if osm_endpoint: sources['osm']['endpoint']=osm_endpoint
-    # A missing optional local enrichment never corrupts the regional sources.
-    issues=[]
-    for name in ('sanisettesparis','fontaines-a-boire'):
-        path=cache/(name+'.json')
-        try:
-            if not args.source_dir or not path.exists():
-                info=json.loads(download(PARIS+name));license_name=info.get('metas',{}).get('default',{}).get('license','')
-                if license_name!='Open Database License (ODbL)': raise ValueError('Paris license changed')
-                path.write_bytes(download(PARIS+name+'/exports/json'))
-            raw=path.read_bytes();rows=json.loads(raw);entries+=paris_rows(name,rows)
-            sources['paris'][name+'Sha256']=digest(raw)
-        except (OSError,ValueError,KeyError) as e:issues.append(name+': '+type(e).__name__)
+    target=ROOT/'distribution'/'opportunities'
+    previous,old_entries=previous_snapshot(target)
+    now=dt.datetime.now(dt.timezone.utc);attempted=now.isoformat()
+    def tourism():
+        if args.source_dir:
+            raw=(cache/'datatourisme-idf.csv').read_bytes(); meta=json.loads((cache/'datatourisme-meta.json').read_text())
+        else:
+            data=json.loads(download(DATASET));resource=next(r for r in data['resources'] if r['title']=='datatourisme-reg-idf.csv')
+            if data.get('license') not in ('fr-lo','etalab-2.0'): raise ValueError('Tourism license changed')
+            raw=download(resource['url']);meta={'url':resource['url'],'modified':resource['last_modified']}
+        return tourism_rows(raw),{'name':'DATAtourisme — producteurs touristiques territoriaux','license':'Licence Ouverte 2.0','licenseUrl':'https://www.etalab.gouv.fr/licence-ouverte-open-licence/','url':meta['url'],'modified':meta['modified'],'sha256':digest(raw),'coverage':'Île-de-France, couverture touristique partielle'}
+    def osm():
+        raw,endpoint=((cache/'osm-idf.json').read_bytes(),'local') if args.source_dir else download_osm()
+        return osm_rows(json.loads(raw)),{'name':'© les contributeurs OpenStreetMap','license':'ODbL 1.0','licenseUrl':'https://www.openstreetmap.org/copyright','url':'https://www.openstreetmap.org','sha256':digest(raw),'endpoint':endpoint,'coverage':'Île-de-France, saisie contributive partielle'}
+    def paris():
+        rows=[];meta={'name':'Ville de Paris / Eau de Paris','license':'ODbL 1.0','licenseUrl':'https://opendata.paris.fr/pages/conditions-generales-dutilisation/','url':'https://opendata.paris.fr/','coverage':'Paris uniquement, équipements déclarés en service'}
+        for name in ('sanisettesparis','fontaines-a-boire'):
+            if args.source_dir: raw=(cache/(name+'.json')).read_bytes()
+            else:
+                info=json.loads(download(PARIS+name))
+                if info.get('metas',{}).get('default',{}).get('license')!='Open Database License (ODbL)': raise ValueError('Paris license changed')
+                raw=download(PARIS+name+'/exports/json')
+            rows+=paris_rows(name,json.loads(raw));meta[name+'Sha256']=digest(raw)
+        return rows,meta
+    entries=[];sources={};issues=[]
+    for name,acquire in [('datatourisme',tourism),('osm',osm),('paris',paris)]:
+        rows,meta=acquire_source(name,acquire,previous,old_entries,attempted)
+        entries+=rows;sources[name]=meta
+        if meta['status']=='fallback': issues.append(name+': '+meta['error'])
+    collected=min((m['collectedAt'] for m in sources.values()),key=dt.datetime.fromisoformat)
+    oldest=dt.datetime.fromisoformat(collected)
     unique={}
     duplicate_count=0
     for item in entries:
@@ -197,17 +244,22 @@ def main():
         else:unique[key]=item
     entries=list(unique.values())
     validate(entries)
-    target=ROOT/'distribution'/'opportunities';target.mkdir(parents=True,exist_ok=True)
-    manifest={'schemaVersion':1,'collectedAt':collected,'validUntilUtc':(now+dt.timedelta(days=7)).isoformat(),'sources':sources,
+    target.mkdir(parents=True,exist_ok=True)
+    blobs={}
+    manifest={'schemaVersion':1,'collectedAt':collected,'validUntilUtc':(oldest+dt.timedelta(days=7)).isoformat(),'sources':sources,
         'limits':'Référentiel partiel ; aucune place, garde, réservation ou ouverture en temps réel garantie. Les dates de collecte ne remplacent pas la date de vérification de chaque fiche.',
         'issues':issues,'duplicateSourceRows':duplicate_count,'categories':{},'license':'Collective database: ODbL 1.0; DATAtourisme records retain Licence Ouverte 2.0 and their attribution.'}
     total=0
     for cat in CATEGORIES:
         records=sorted([p for p in entries if p['category']==cat],key=lambda p:p['id'])
         if not records:raise ValueError('Unpopulated required category: '+cat)
-        blob=compact({'schemaVersion':1,'category':cat,'items':records});(target/(cat+'.json')).write_bytes(blob);total+=len(records)
+        blob=compact({'schemaVersion':1,'category':cat,'items':records});blobs[cat+'.json']=blob;total+=len(records)
         manifest['categories'][cat]={'file':cat+'.json','count':len(records),'bytes':len(blob),'sha256':digest(blob)}
-    (target/'manifest.json').write_bytes(compact(manifest));print(json.dumps({'status':'OPPORTUNITIES_VALIDATED','total':total,'categories':{k:v['count'] for k,v in manifest['categories'].items()},'issues':issues}))
+    blobs['manifest.json']=compact(manifest)
+    with tempfile.TemporaryDirectory(dir=target.parent) as stage:
+        for name,blob in blobs.items(): (Path(stage)/name).write_bytes(blob)
+        for name in blobs: os.replace(Path(stage)/name,target/name)
+    print(json.dumps({'status':'OPPORTUNITIES_VALIDATED','total':total,'categories':{k:v['count'] for k,v in manifest['categories'].items()},'issues':issues}))
 
 if __name__=='__main__': main()
 
