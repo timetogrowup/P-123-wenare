@@ -181,7 +181,7 @@ def acquire_source(name, acquire, previous, old_entries, attempted):
         if not rows: raise ValueError('Empty source')
         validate(rows)
         return rows,{**meta,'collectedAt':attempted,'lastAttemptAt':attempted,'status':'fresh'}
-    except (OSError,ValueError,KeyError,StopIteration,RuntimeError,subprocess.SubprocessError) as error:
+    except (OSError,ValueError,TypeError,AttributeError,KeyError,StopIteration,RuntimeError,subprocess.SubprocessError) as error:
         # Do not emit response bodies, query strings or potentially sensitive stderr.
         diagnostic=type(error).__name__
         if isinstance(error,urllib.error.HTTPError): diagnostic+=': http_status='+str(error.code)
