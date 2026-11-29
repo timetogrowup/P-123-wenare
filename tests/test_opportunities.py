@@ -1,4 +1,5 @@
 import csv,io,sys,unittest,json,subprocess
+import datetime as dt
 from unittest.mock import patch
 from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'scripts'))
@@ -57,7 +58,7 @@ class Resilience(unittest.TestCase):
         import build_opportunities as b
         self.b=b
         self.manifest,self.rows=b.previous_snapshot(Path('distribution/opportunities'))
-        self.attempt='2026-11-30T00:00:00+00:00'
+        self.attempt=(dt.datetime.now(dt.timezone.utc)+dt.timedelta(minutes=1)).isoformat()
     def test_all_sources_fail_without_losing_rows_or_dates(self):
         for name in self.manifest['sources']:
             rows,meta=self.b.acquire_source(name,lambda: (_ for _ in ()).throw(TimeoutError()),self.manifest,self.rows,self.attempt)
