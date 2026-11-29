@@ -21,14 +21,14 @@ function card(p){const c=core.CATEGORIES.find(c=>c.id===p.category),a=el('articl
  if(p.positionKind==='centroid')detail.append(el('p','Distance calculée vers le centre cartographique du lieu, pas vers une entrée vérifiée.'));
  const walk=el('button','🚶 Y aller à pied','walk-button');walk.type='button';walk.onclick=()=>window.WenareWalkingUI?.open(p);detail.append(walk);
  const source=catalogue.manifest.sources[p.source];detail.append(link('Consulter la fiche du lieu ↗',p.url));
- const provenance=el('p',undefined,'opportunity-source');provenance.append(el('span','Source : '+source.name+(p.producer?' · '+p.producer:'')+'. '),link(source.license,source.licenseUrl),el('span',' · fiche mise à jour : '+(p.modified||'date non renseignée')+'. Collecte du catalogue : '+new Date(catalogue.manifest.collectedAt).toLocaleDateString('fr-FR')+'.'));
+ const provenance=el('p',undefined,'opportunity-source');provenance.append(el('span','Source : '+source.name+(p.producer?' · '+p.producer:'')+'. '),link(source.license,source.licenseUrl),el('span',' · fiche mise à jour : '+(p.modified||'date non renseignée')+'. Collecte du catalogue : '+new Date(source.collectedAt||catalogue.manifest.collectedAt).toLocaleDateString('fr-FR')+(source.status==='fallback'?' · actualisation de cette source en retard.':'.')));
  detail.append(provenance);b.onclick=()=>{const id=p.category+'|'+p.id;if(expanded.has(id))expanded.delete(id);else expanded.add(id);detail.hidden=!expanded.has(id);b.setAttribute('aria-expanded',String(!detail.hidden));row1.lastChild.textContent=detail.hidden?'⌄':'⌃';};a.append(b,detail);return a;
 }
 function publishMap(){const p=position(),selected=core.CATEGORIES.filter(c=>c.id!=='transport'&&(category==='all'||category===c.id));const items=catalogue&&p&&!stopped?selected.flatMap(c=>core.select(catalogue.items[c.id]||[],p,snapshot.radius)):[];window.dispatchEvent(new CustomEvent('wenare:map-data',{detail:{source:'opportunities',revision:snapshot?.exploration?.revision,items}}));}
 // Data-driven animation only: the touch target remains fixed.
 function syncCategoryMotion(){
  const p=position(),available=!!p&&!stopped&&snapshot?.enabled;
- const hasCatalogue=available&&!!catalogue&&Date.now()<Date.parse(catalogue.manifest.validUntilUtc);
+ const hasCatalogue=available&&!!catalogue;
  for(const b of $('domainChoices').querySelectorAll('[data-domain]')){
   const id=b.dataset.domain;
   const count=!available?0:id==='transport'?Math.max(0,snapshot.transportCount||0):hasCatalogue?core.select(catalogue.items[id]||[],p,snapshot.radius).length:0;
@@ -52,7 +52,7 @@ function render(force=false){
  window.dispatchEvent(new CustomEvent('wenare:domain',{detail:{category}}));
  const p=position(),active=category==='all'||category==='transport';$('transportOverview').hidden=!active;$('nearbyOverviewStatus').hidden=!!p&&!active;
  document.querySelectorAll('[data-domain]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.domain===category)));syncCategoryMotion();
- const identity=JSON.stringify([category,snapshot?.radius,snapshot?.manualRadius,snapshot?.position?.timestamp,snapshot?.exploration?.revision,!!catalogue,error,stopped,core.parisDay()]);if(!force&&identity===key){radiusStatus();return;}key=identity;
+ const identity=JSON.stringify([category,snapshot?.radius,snapshot?.manualRadius,snapshot?.position?.timestamp,snapshot?.exploration?.revision,!!catalogue,catalogue?Date.now()>=Date.parse(catalogue.manifest.validUntilUtc):false,error,stopped,core.parisDay()]);if(!force&&identity===key){radiusStatus();return;}key=identity;
  $('opportunityOverview').replaceChildren();publishMap();if(category==='transport'){$('domainResultsStatus').textContent='';resultCount=0;radiusStatus();return;}
  const selected=core.CATEGORIES.filter(c=>c.id!=='transport'&&(category==='all'||category===c.id));let total=0;
  for(const c of selected){const section=el('section',undefined,'opportunity-section'),h=el('h3',c.icon+' '+c.title,'opportunity-title'),rows=catalogue&&p?core.select(catalogue.items[c.id]||[],p,snapshot.radius):[];
@@ -61,7 +61,7 @@ function render(force=false){
  else{let message=stopped?'Consultation arrêtée. Relocalisez-vous pour reprendre.':!p?'Localisez-vous pour découvrir les lieux proches.':error||catalogue?.errors[c.id]||(!catalogue?'Chargement des lieux…':'Aucune proposition référencée dans ce rayon. La couverture peut être partielle.');section.append(el('p',message,'opportunity-empty'));}
  $('opportunityOverview').append(section);
  }
- if(catalogue){const note=el('small','Couverture partielle · catalogue du '+new Date(catalogue.manifest.collectedAt).toLocaleDateString('fr-FR')+' · lieux référencés, disponibilités non confirmées.','opportunity-foot');$('opportunityOverview').append(note);}
+ if(catalogue){const note=el('small',(Date.now()>=Date.parse(catalogue.manifest.validUntilUtc)||Object.values(catalogue.manifest.sources).some(s=>s.status==='fallback')?'Actualisation en retard · données conservées · ':'Couverture partielle · ')+'catalogue du '+new Date(catalogue.manifest.collectedAt).toLocaleDateString('fr-FR')+' · lieux référencés, disponibilités non confirmées.','opportunity-foot');$('opportunityOverview').append(note);}
  window.WenareMotion?.cards($('opportunityOverview'));
  resultCount=total;radiusStatus();$('domainResultsStatus').textContent=p||stopped?'':'Position nécessaire pour les autres domaines.';$('domainResultsStatus').classList.toggle('is-error',!p&&!stopped);
 }
@@ -69,7 +69,7 @@ async function load(){controller?.abort();controller=new AbortController();const
 for(const c of core.CATEGORIES){const b=el('button',undefined,'domain-button');b.type='button';b.dataset.domain=c.id;b.style.setProperty('--domain-color',WenarePlacesMap.COLORS[c.id]);b.setAttribute('aria-pressed','false');const icon=el('span',c.icon,'domain-icon');icon.setAttribute('aria-hidden','true');const dot=el('span',undefined,'domain-color-dot');dot.setAttribute('aria-hidden','true');const content=el('span',undefined,'domain-button-content');content.append(icon,el('span',c.short),dot);b.append(content);b.onclick=()=>selectCategory(c.id);$('domainChoices').append(b);}
 window.addEventListener('wenare:overview',e=>{snapshot=e.detail;const was=stopped;stopped=!snapshot.enabled;if(stopped){request++;controller?.abort();}else if(was&&!catalogue)load();render();});
 window.WenareOpportunitiesUI={radii,selectCategory,transportNeeded:()=>category==='all'||category==='transport'};
-setInterval(()=>{if(document.hidden||stopped)return;if(catalogue&&Date.now()>=Date.parse(catalogue.manifest.validUntilUtc)){catalogue=null;error='Catalogue expiré. Relocalisez-vous avec une connexion pour l’actualiser.';}render();},60000);
+setInterval(()=>{if(document.hidden||stopped)return;render();},60000);
 window.addEventListener('wenare:restart',()=>{if(!controller&&(!catalogue||error||Object.keys(catalogue.errors).length)){stopped=false;load();}});
 render();load();
 })();
