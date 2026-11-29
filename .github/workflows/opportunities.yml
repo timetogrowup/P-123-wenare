@@ -45,6 +45,8 @@ jobs:
           trap 'kill "$SERVER_PID"' EXIT
           for browser in chromium webkit; do
             MMI_BROWSER=$browser node tests/test_opportunities_browser.cjs
+          done
+          for browser in chromium webkit; do
             MMI_BROWSER=$browser node tests/test_places_map_browser.cjs
             MMI_BROWSER=$browser node tests/test_vector_map_browser.cjs
             MMI_BROWSER=$browser node tests/test_theme_system_browser.cjs
