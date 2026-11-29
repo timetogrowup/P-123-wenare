@@ -22,7 +22,6 @@ jobs:
         with:
           python-version: '3.12'
       - name: Actualiser seulement le catalogue des opportunités
-        if: github.event_name != 'push'
         run: python scripts/build_opportunities.py
       - name: Qualifier les sources et les règles
         run: |
@@ -65,7 +64,7 @@ jobs:
             qa-motion/
       - name: Publier uniquement un catalogue qualifié
         id: data
-        if: github.event_name != 'push' && github.repository == 'timetogrowup/P-123-wenare'
+        if: github.repository == 'timetogrowup/P-123-wenare'
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
