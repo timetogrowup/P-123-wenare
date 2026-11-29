@@ -51,3 +51,46 @@ class Opportunities(unittest.TestCase):
         rows=paris_rows('sanisettesparis',[r,other]);self.assertNotEqual(rows[0]['id'],rows[1]['id'])
 if __name__=='__main__':unittest.main()
 
+
+class Resilience(unittest.TestCase):
+    def setUp(self):
+        import build_opportunities as b
+        self.b=b
+        self.manifest,self.rows=b.previous_snapshot(Path('distribution/opportunities'))
+        self.attempt='2026-11-30T00:00:00+00:00'
+    def test_all_sources_fail_without_losing_rows_or_dates(self):
+        for name in self.manifest['sources']:
+            rows,meta=self.b.acquire_source(name,lambda: (_ for _ in ()).throw(TimeoutError()),self.manifest,self.rows,self.attempt)
+            self.assertEqual(rows,[r for r in self.rows if r['source']==name])
+            self.assertEqual(meta['collectedAt'],self.manifest['sources'][name].get('collectedAt',self.manifest['collectedAt']))
+            self.assertEqual(meta['status'],'fallback')
+    def test_empty_source_and_bad_records_fall_back(self):
+        for values in [[],[{**self.rows[0],'lat':0}]]:
+            rows,meta=self.b.acquire_source('osm',lambda:(values,{}),self.manifest,self.rows,self.attempt)
+            self.assertEqual(meta['status'],'fallback');self.assertTrue(rows)
+    def test_missing_cache_is_explicit(self):
+        with self.assertRaisesRegex(RuntimeError,'without verified fallback'):
+            self.b.acquire_source('osm',lambda: (_ for _ in ()).throw(TimeoutError()),None,[],self.attempt)
+    def test_corrupt_snapshot_rejected(self):
+        import tempfile,shutil
+        with tempfile.TemporaryDirectory() as tmp:
+            target=Path(tmp)/'opportunities';shutil.copytree('distribution/opportunities',target)
+            (target/'health.json').write_bytes(b'{}')
+            with self.assertRaisesRegex(ValueError,'Corrupt previous'):
+                self.b.previous_snapshot(target)
+    def test_fresh_source_can_replace_only_itself(self):
+        source_rows=[r for r in self.rows if r['source']=='osm']
+        rows,meta=self.b.acquire_source('osm',lambda:(source_rows, self.manifest['sources']['osm']),self.manifest,self.rows,self.attempt)
+        self.assertEqual(rows,source_rows);self.assertEqual(meta['collectedAt'],self.attempt);self.assertEqual(meta['status'],'fresh')
+
+    def test_complete_outage_rebuild_keeps_dates_and_every_record(self):
+        import tempfile,shutil
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp);shutil.copytree('distribution/opportunities',root/'distribution/opportunities')
+            old=json.loads((root/'distribution/opportunities/manifest.json').read_bytes())
+            with patch.object(self.b,'ROOT',root),patch.object(self.b,'download',side_effect=TimeoutError()),patch.object(self.b,'download_osm',side_effect=RuntimeError('No complete regional OSM response')),patch('sys.argv',['build_opportunities.py']):
+                self.b.main()
+            new=json.loads((root/'distribution/opportunities/manifest.json').read_bytes())
+            self.assertEqual(new['collectedAt'],old['collectedAt'])
+            self.assertEqual(new['categories'],old['categories'])
+            self.assertTrue(all(m['status']=='fallback' for m in new['sources'].values()))
