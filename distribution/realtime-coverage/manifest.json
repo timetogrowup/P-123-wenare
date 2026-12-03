@@ -1,17 +1,17 @@
 {
-  "generation": "20261202T000111007590Z-325fc776df67",
-  "sourceSha256": "325fc776df6734c117d2035ac01843c49b15195c7eb00a670e96085a4811e838",
-  "metroNetworkSha256": "d97e3ef2d6f7f33d04757e4582e54c6deedf32171d6aaab431c31117c415233a",
-  "regionalIndexSha256": "94ad93edb279d340dfad8636356747956ada2eb3f8d5c5fa961fe33ea2a297ae",
-  "validFromUtc": "2026-12-01T23:00:00+00:00",
-  "validUntilUtc": "2026-12-05T23:00:00+00:00",
+  "generation": "20261203T051220060335Z-bc90f7ffdaa0",
+  "sourceSha256": "bc90f7ffdaa04c617d7384dbfa572462170df8f27362b1980538ce1b10f6cf67",
+  "metroNetworkSha256": "4c5aae7153a020c89bb7f2058069e8304a9bffa56435e75deb64f2609dae9b73",
+  "regionalIndexSha256": "96f374c30a6a012a2e9cb7c15fd7a04b2d92b660bdddaff9e54a1e0651280959",
+  "validFromUtc": "2026-12-02T23:00:00+00:00",
+  "validUntilUtc": "2026-12-06T23:00:00+00:00",
   "lines": 2124,
-  "services": 93983,
+  "services": 93347,
   "modes": {
     "bus": {
       "lines": 2064,
-      "linesWithServices": 1870,
-      "services": 89312
+      "linesWithServices": 1874,
+      "services": 88654
     },
     "shuttle": {
       "lines": 2,
@@ -31,17 +31,17 @@
     "tram": {
       "lines": 15,
       "linesWithServices": 15,
-      "services": 1126
+      "services": 1125
     },
     "rer": {
       "lines": 5,
       "linesWithServices": 5,
-      "services": 1636
+      "services": 1656
     },
     "train": {
       "lines": 9,
       "linesWithServices": 9,
-      "services": 739
+      "services": 742
     },
     "ter": {
       "lines": 11,
@@ -55,7 +55,7 @@
     }
   },
   "file": "lignes.csv.gz",
-  "sha256": "210770217fcfd405c193e0456dc090742dd7bb2ad4d64605aac0f6ae89b61cbb",
+  "sha256": "202326fc6f9a14de6a9322e647d6688a5399757ee7bd4f9faa3419602e9f9b7d",
   "historicalEvidence": "docs/temps-reel/registre-lignes-20261124T133205920626Z.csv.gz",
   "scope": "Inventaire des horaires et preuves historiques publiées. L’ouverture et les observations voyageurs figurent au suivi continu."
 }
