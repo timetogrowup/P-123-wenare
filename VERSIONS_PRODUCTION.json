@@ -262,5 +262,16 @@
     "empreinte": "cfc629beae29e887f8efe418300a7e450828248a933a46c0755307e2a30ec0b8",
     "inventaire": "inventaires/v000024.json",
     "fichiers": 22765
+  },
+  {
+    "version": 25,
+    "date_releve_utc": "2026-12-11T20:47:58Z",
+    "commit": "bf0bd849ced65c9f7e7640b45c2a6e39cf498f31",
+    "tag": "production-v000025",
+    "deploiement": "https://github.com/timetogrowup/P-123-wenare/actions/runs/48651717271",
+    "releve": "https://github.com/timetogrowup/P-123-wenare/actions/runs/48872365186",
+    "empreinte": "2a442b5fa2e3c71058db4c1164e97ba06e103872b7dcbf2bdcb6c78c83a6345f",
+    "inventaire": "inventaires/v000025.json",
+    "fichiers": 22799
   }
 ]
