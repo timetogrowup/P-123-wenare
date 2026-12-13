@@ -1,17 +1,17 @@
 {
   "schema_version": 1,
-  "version": "22979a076f9d1755b42f795e",
-  "sha256": "22979a076f9d1755b42f795e1228668d677d03f14e017688139ed1d5190c4594",
-  "bytes": 1817720,
+  "version": "6aa8014c7941534d9bed4e8c",
+  "sha256": "6aa8014c7941534d9bed4e8ccb2cb3e22e77470f94d5d9b4dcb599b73cc9e0c7",
+  "bytes": 1805521,
   "file": "network.json",
-  "service_date": "2026-12-12",
+  "service_date": "2026-12-13",
   "counts": {
     "stations": 321,
-    "patterns": 101,
+    "patterns": 96,
     "lines": 16,
     "stops": 1124,
-    "segments": 1908
+    "segments": 1896
   },
-  "source_gtfs_sha256": "e43152e3769bb9c271e7a88308302017ffc001df8fe0f629c9a649375e3b2e52",
-  "created_utc": "2026-12-12T20:49:17.226926+00:00"
+  "source_gtfs_sha256": "fa346dc9df0f7a18fc62aea5e68c1b8679fee5e5e8c4f66442bb57a78b5375ab",
+  "created_utc": "2026-12-13T19:59:58.749505+00:00"
 }
