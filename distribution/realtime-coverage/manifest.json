@@ -1,17 +1,17 @@
 {
-  "generation": "20261214T225135742376Z-2596b0ca2295",
-  "sourceSha256": "2596b0ca2295e2f23b41b9c6eab256317a5dd12080638636bd7dc0de18e741ed",
-  "metroNetworkSha256": "4eb15df4f59fb393bf86a888607dcff79a58eb06e94f10905f105ebbd1a61d83",
-  "regionalIndexSha256": "f6d207aa5c18d2725b8f890eac2831654b6cf159fcb379a7c6a0781310d8c7fa",
-  "validFromUtc": "2026-12-13T23:00:00+00:00",
-  "validUntilUtc": "2026-12-17T23:00:00+00:00",
+  "generation": "20261216T012354050574Z-caf8e2b23abd",
+  "sourceSha256": "caf8e2b23abd6e2b410e2691ce54a5b27799e22650ee90b3d10a619c881b06d6",
+  "metroNetworkSha256": "8254386bd8632b3b347f339a364749c019cf90af491aa5e5cacdd0f21cd7dfaa",
+  "regionalIndexSha256": "2b53adfe96e61ac3ebf7038566201f8988c6b6ba96c079526980716118e630ce",
+  "validFromUtc": "2026-12-15T23:00:00+00:00",
+  "validUntilUtc": "2026-12-19T23:00:00+00:00",
   "lines": 2123,
-  "services": 92433,
+  "services": 93694,
   "modes": {
     "bus": {
       "lines": 2064,
-      "linesWithServices": 1865,
-      "services": 88051
+      "linesWithServices": 1868,
+      "services": 89179
     },
     "shuttle": {
       "lines": 2,
@@ -31,22 +31,22 @@
     "tram": {
       "lines": 15,
       "linesWithServices": 15,
-      "services": 1051
+      "services": 1109
     },
     "rer": {
       "lines": 5,
       "linesWithServices": 5,
-      "services": 1490
+      "services": 1585
     },
     "train": {
       "lines": 8,
       "linesWithServices": 8,
-      "services": 627
+      "services": 626
     },
     "ter": {
       "lines": 11,
       "linesWithServices": 11,
-      "services": 252
+      "services": 233
     },
     "cable": {
       "lines": 1,
@@ -55,7 +55,7 @@
     }
   },
   "file": "lignes.csv.gz",
-  "sha256": "c0e3f2686c0c11aff19c30f98f2c332b9543dc6756ea13689ff0c0261e8c6945",
+  "sha256": "ad4d798bc2c820398a06b2cf14f9690ed758213e9bac867bf2eac23699d64a4f",
   "historicalEvidence": "docs/temps-reel/registre-lignes-20261124T133205920626Z.csv.gz",
   "scope": "Inventaire des horaires et preuves historiques publiées. L’ouverture et les observations voyageurs figurent au suivi continu."
 }
