@@ -1,17 +1,17 @@
 {
-  "generation": "20261219T105616566479Z-2e0f43acf950",
-  "sourceSha256": "2e0f43acf9509fb05253d987bda7849ebfc91162e1bf25762020619b4bf3f768",
-  "metroNetworkSha256": "23a1a150ce59fa5cfa0903ff4793284e6ca6e32f84fef881936656fd1dff4cdb",
-  "regionalIndexSha256": "82a41a65f1560b0a3e15bef0c435b350f9814a16ff7d9afc4a6e9327a687e2e0",
-  "validFromUtc": "2026-12-18T23:00:00+00:00",
-  "validUntilUtc": "2026-12-22T23:00:00+00:00",
+  "generation": "20261220T110009464475Z-8cf7cfe0b95f",
+  "sourceSha256": "8cf7cfe0b95f785f3997581eab02a843d838d689f0f50c5d786dfcde70fa53c1",
+  "metroNetworkSha256": "305de36b7880d2c2995c46d0afc0c7a14b104456e3ff0ecbbc7a849108709391",
+  "regionalIndexSha256": "651e0f99f071fc191ad412b0f6eb936548f05010be906246a522041ea8afcd49",
+  "validFromUtc": "2026-12-19T23:00:00+00:00",
+  "validUntilUtc": "2026-12-23T23:00:00+00:00",
   "lines": 2124,
-  "services": 68556,
+  "services": 64264,
   "modes": {
     "bus": {
       "lines": 2065,
-      "linesWithServices": 1399,
-      "services": 64054
+      "linesWithServices": 1307,
+      "services": 59703
     },
     "shuttle": {
       "lines": 2,
@@ -21,7 +21,7 @@
     "metro": {
       "lines": 16,
       "linesWithServices": 16,
-      "services": 896
+      "services": 914
     },
     "funicular": {
       "lines": 1,
@@ -31,12 +31,12 @@
     "tram": {
       "lines": 15,
       "linesWithServices": 15,
-      "services": 1092
+      "services": 1056
     },
     "rer": {
       "lines": 5,
       "linesWithServices": 5,
-      "services": 1629
+      "services": 1678
     },
     "train": {
       "lines": 8,
@@ -46,7 +46,7 @@
     "ter": {
       "lines": 11,
       "linesWithServices": 10,
-      "services": 223
+      "services": 251
     },
     "cable": {
       "lines": 1,
@@ -55,7 +55,7 @@
     }
   },
   "file": "lignes.csv.gz",
-  "sha256": "7a9ae9f6bd6ac5d1d6a726877b1e2c07bae022779698ebd82fe5f36adc8a3273",
+  "sha256": "bdd0ae9e63e8fac839d2d423e2b535f245fa214694bee47c26934dd9fce040f3",
   "historicalEvidence": "docs/temps-reel/registre-lignes-20261124T133205920626Z.csv.gz",
   "scope": "Inventaire des horaires et preuves historiques publiées. L’ouverture et les observations voyageurs figurent au suivi continu."
 }
