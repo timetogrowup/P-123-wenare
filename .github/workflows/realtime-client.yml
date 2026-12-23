@@ -28,13 +28,15 @@ jobs:
             /tests/test_realtime.cjs
             /tests/test_realtime_browser.cjs
             /tests/test_realtime_integration_browser.cjs
+            /tests/test_realtime_multiline_browser.cjs
+            /tests/test_multiline_render.cjs
             /maquettes/temps-reel/
           sparse-checkout-cone-mode: false
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
       - name: Verifier les regles du client sans fournisseur
-        run: node --test tests/test_realtime.cjs tests/test_realtime_scheduler.cjs
+        run: node --test tests/test_realtime.cjs tests/test_realtime_scheduler.cjs tests/test_multiline_render.cjs
       - name: Installer les navigateurs officiels
         run: |
           printf '%s\n' 'https://archive.ubuntu.com/ubuntu' | sudo tee /etc/apt/apt-mirrors.txt >/dev/null
