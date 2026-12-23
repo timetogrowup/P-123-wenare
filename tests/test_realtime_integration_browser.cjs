@@ -9,7 +9,7 @@ await page.route('**/departures-config.json',route=>route.fulfill({json:{schemaV
 assert.equal(await page.locator('.place-heading h2').first().textContent(),'Arrêt fixture');const live=['delayed','real'].includes(scenario);
 const real=await first.textContent();assert.equal(real,live?(scenario==='delayed'?'3′':'8′'):'2′');
 assert.equal(await first.getAttribute('data-live'),String(live));
-await first.click();const modal=page.locator('#passage-detail[open]');assert.equal(await modal.locator('tbody tr').count(),3);const theoretical=await modal.locator('tr.selected td').first().textContent();
+await first.click();const modal=page.locator('#passage-detail[open]');await modal.waitFor({state:'visible',timeout:10000});assert.equal(await modal.locator('tbody tr').count(),3);const theoretical=await modal.locator('tr.selected td').first().textContent();
 assert.equal(theoretical,scenario==='delayed'?'12 h 56':'13 h 02');await modal.getByText('Fermer').click();
 assert.equal(apiRequests,scenario==='disabled'?0:1);assert.equal(await first.getAttribute('data-animation'),scenario==='delayed'?'realtime':'none');
 await first.evaluate(n=>n.dataset.testIdentity='preserved');await page.clock.runFor(1100);assert.equal(await first.getAttribute('data-test-identity'),'preserved');assert.equal(await page.locator('.place-summary .departure-pair').first().getAttribute('data-test-identity'),'preserved');for(const width of [320,360,390,412,768]){await page.setViewportSize({width,height:844});assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));const geometry=await page.locator('.place-summary .direction-row').evaluateAll(rows=>rows.flatMap(row=>[...row.querySelectorAll('.direction-times')].map(time=>{
