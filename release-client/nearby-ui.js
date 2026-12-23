@@ -2,12 +2,13 @@
 const $=id=>document.getElementById(id),core=WenareDepartures,logic=WenareNearby;
 const teleport=WenareTeleportationUI,teleportCore=WenareTeleportation;
 let context=teleport.read(),locations=new Map();
-const center=()=>context.destination||(lastFix?{lat:lastFix.coords.latitude,lon:lastFix.coords.longitude}:null);
+const center=()=>context.destination||(logic.validPosition(lastFix?.coords,lastFix?.timestamp)&&(searchFix||lastFix)?{lat:(searchFix||lastFix).coords.latitude,lon:(searchFix||lastFix).coords.longitude}:null);
 const projected=()=>context.at!==null;
 const hour=value=>teleportCore.time(value,context.at??Date.now());
 let sequence=0,controller=null,timer=null,tick=null,enabled=true,places=[],sources={},lastFix=null,results=new Map(),stopIndex=new Map();
 let scanned=[],railScanned=[],railPlaces=[],loading=false,dataIssues=false;
 let candidates=[],radius=250,manualRadius=false;
+let searchFix=null,pendingFix=null,stationsCache=null,catalogueBusy=false,minutePending=false;
 const expanded=new Set(),preferredLine=new Map();
 let lineColours=new Map();
 const realtime=window.WenareRealtimeLoader?.create();
@@ -73,7 +74,12 @@ function syncRealtime(){
 let structureKey=null;
 function pairKey(place,item){return String(place.id)+'|'+item.event.id;}
 function pairNode(place,item,mode,where,secondary=false){const node=WenareRealtimeUI.create(item.view,pairKey(place,item)+'|'+where,{secondary,sourceKey:pairKey(place,item)});node.dataset.serviceKey=WenareRealtimeLoader.serviceKey(item.event);node.dataset.meterMode=mode;const event=item.event;node.dataset.meterKey=JSON.stringify([results.get(node.dataset.serviceKey)?.response?.generationId,event.tripRef && Number.isSafeInteger(event.stopSequence)?WenareRealtimeCore.visitKey(event):event.id]);return node;}
-let physicalRequest=0,fixExpiry=null;
+let physicalRequest=0,fixExpiry=null,gpsTimer=null,gpsGeneration=0,gpsFlight=null;
+let motion={speed:null,still:0},gpsFailures=0,refining=false,lastApproximate=false;
+let gpsMetrics={};
+function markGPS(name){if(gpsMetrics.started!==undefined&&gpsMetrics[name]===undefined)gpsMetrics[name]=Math.round(performance.now()-gpsMetrics.started);}
+function beginMetrics(){gpsMetrics={started:performance.now()};}
+const gpsActive=()=>enabled&&!document.hidden&&context.mode==='gps';
 function publishPhysical(status){
  const valid=logic.validPosition(lastFix?.coords,lastFix?.timestamp),position=valid?{
   lat:lastFix.coords.latitude,lon:lastFix.coords.longitude,accuracy:lastFix.coords.accuracy,timestamp:lastFix.timestamp
@@ -85,46 +91,110 @@ function publishPhysical(status){
   if(nearest&&nearest.distance+position.accuracy<=250)location={label:'l’arrêt « '+nearest.name+' »',relation:'near',source:'catalogue'};
  }
  window.dispatchEvent(new CustomEvent('wenare:physical-position',{detail:{
-  status:valid?'ready':status,position,requestId:physicalRequest,location
+  status:valid?'ready':status,position,requestId:physicalRequest,location,approximate:!!position&&(lastApproximate||refining||position.accuracy>100),refining
  }}));
 }
-function acceptPhysical(position){
- lastFix=position;clearTimeout(fixExpiry);publishPhysical('ready');
- fixExpiry=setTimeout(()=>publishPhysical('stale'),Math.max(1,position.timestamp+60001-Date.now()));
+function positionAge(){
+ const target=$('nearbyOverviewAge');
+ if(context.mode==='exploration'){target.textContent='';return;}
+ if(!logic.validPosition(lastFix?.coords,lastFix?.timestamp)){target.textContent=lastFix?'Position périmée · nouvelle localisation nécessaire.':'';return;}
+ const accuracy=Math.round(lastFix.coords.accuracy);
+ target.textContent=(refining?'Position approximative — affinage en cours · ':(lastApproximate||accuracy>100)?'Position approximative · ':'Position reçue à ')+new Date(lastFix.timestamp).toLocaleTimeString('fr-FR',{timeZone:'Europe/Paris'})+' · précision ±'+accuracy+' m'+(accuracy>100||accuracy>=radius?' · l’ordre des points proches peut être incertain.':'')+(Array.from(results.values()).some(r=>r.response?.clockSource==='device')?' · horaires calculés avec l’horloge de l’appareil.':'');
 }
-async function physicalPosition(reuse=true){
- const requestId=++physicalRequest;
- if(reuse&&logic.validPosition(lastFix?.coords,lastFix?.timestamp))return {position:lastFix,requestId};
- publishPhysical('pending');
- const position=await new Promise((resolve,reject)=>{
+function invalidateGPS(){
+ gpsGeneration++;physicalRequest++;clearTimeout(gpsTimer);gpsTimer=null;refining=false;motion={speed:null,still:0};gpsFailures=0;
+}
+function expireFix(){
+ publishPhysical('stale');positionAge();
+ if(context.mode!=='gps'||document.hidden)return;
+ searchFix=pendingFix=null;
+ // Old locations cannot remain presented as the current neighbourhood.
+ if(!catalogueBusy){cancel(false);loading=false;}scanned=[];railScanned=[];candidates=[];render();
+ say('Position périmée. Nouvelle localisation en cours…');
+}
+function acceptPhysical(position,{force=false,approximate=false}={}){
+ const previous=lastFix;
+ if(!force&&!logic.gpsBetter(previous,position))return false;
+ if(force&&!logic.validPosition(position?.coords,position?.timestamp))return false;
+ if(previous&&position.timestamp<previous.timestamp&&logic.validPosition(previous.coords,previous.timestamp))return false;
+ motion=logic.gpsMotion(motion,previous,position);lastFix=position;refining=approximate;lastApproximate=approximate||position.coords.accuracy>100;markGPS('firstFixMs');if(!approximate)markGPS('refinedFixMs');
+ clearTimeout(fixExpiry);publishPhysical('ready');positionAge();
+ fixExpiry=setTimeout(expireFix,Math.max(1,position.timestamp+60001-Date.now()));
+ return true;
+}
+async function physicalPosition(generation,{fast=false,fresh=false}={}){
+ // getCurrentPosition cannot be cancelled by the page. Wait for the previous
+ // logical request to finish and reject callbacks from invalidated cycles.
+ while(gpsFlight){try{await gpsFlight;}catch{}if(generation!==gpsGeneration)throw {obsolete:true};}
+ if(generation!==gpsGeneration||document.hidden)throw {obsolete:true};
+ const requestId=++physicalRequest,timeoutMs=fast?2000:15000;
+ const request=new Promise((resolve,reject)=>{
   if(!navigator.geolocation){reject({code:2});return;}
-  const timeout=setTimeout(()=>reject({code:3}),15000);
-  const done=fn=>value=>{clearTimeout(timeout);fn(value);};
-  try{navigator.geolocation.getCurrentPosition(done(resolve),done(reject),{enableHighAccuracy:true,timeout:15000,maximumAge:reuse?15000:0});}
-  catch(error){clearTimeout(timeout);reject(error);}
+  let settled=false;const finish=fn=>value=>{if(settled)return;settled=true;clearTimeout(timeout);fn(value);};
+  const timeout=setTimeout(()=>finish(reject)({code:3}),timeoutMs);
+  try{navigator.geolocation.getCurrentPosition(finish(resolve),finish(reject),{enableHighAccuracy:!fast,timeout:timeoutMs,maximumAge:fast&&!fresh?30000:0});}
+  catch(error){finish(reject)(error);}
  });
- if(!logic.validPosition(position?.coords,position?.timestamp))throw {code:2};
- return {position,requestId};
+ gpsFlight=request;
+ let position;try{position=await request;}finally{if(gpsFlight===request)gpsFlight=null;}
+ if(generation!==gpsGeneration||requestId!==physicalRequest||document.hidden)throw {obsolete:true};
+ if(!logic.validPosition(position?.coords,position?.timestamp)||fast&&!fresh&&Date.now()-position.timestamp>30000)throw {code:2};
+ return position;
+}
+async function firstPosition(generation,fresh=false){
+ try{return {position:await physicalPosition(generation,{fast:true,fresh}),fast:true};}
+ catch(error){if(error.obsolete||error.code===1)throw error;return {position:await physicalPosition(generation,{fresh:true}),fast:false};}
+}
+function scheduleGPS(delay){
+ clearTimeout(gpsTimer);gpsTimer=null;
+ if(!gpsActive())return;
+ const generation=gpsGeneration;
+ gpsTimer=setTimeout(()=>{gpsTimer=null;sampleGPS(generation);},delay);
+}
+function considerPosition(position,force=false){
+ if(!gpsActive())return;
+ if(force||logic.gpsRecenter(searchFix,position)){pendingFix=position;drainProximity();}
+}
+async function sampleGPS(generation){
+ if(generation!==gpsGeneration||!gpsActive())return;
+ try{
+  const position=await physicalPosition(generation,{fresh:true});
+  if(generation!==gpsGeneration||!gpsActive())return;
+  gpsFailures=0;
+  if(acceptPhysical(position))considerPosition(position);
+  else{refining=false;publishPhysical('ready');positionAge();}
+  scheduleGPS(logic.gpsInterval(motion.speed));
+ }catch(error){
+  if(generation!==gpsGeneration||error.obsolete||!gpsActive())return;
+  refining=false;publishPhysical('unavailable');positionAge();
+  if(error.code===1){invalidateGPS();lastFix=null;searchFix=pendingFix=null;clearTimeout(fixExpiry);cancel();fallback('Autorisez la localisation pour voir vos départs automatiquement.');return;}
+  if(!center())say('Position indisponible. Nouvelle tentative de localisation…');
+  gpsFailures++;scheduleGPS(Math.min(30000,5000*2**Math.min(gpsFailures-1,3)));
+ }
 }
 async function returnToPosition({fresh=false}={}){
  const revision=teleport.read().revision;
+ invalidateGPS();beginMetrics();const generation=gpsGeneration;
  try{
-  const {position,requestId}=await physicalPosition(!fresh);
-  if(requestId!==physicalRequest||teleport.read().revision!==revision)return false;
-  acceptPhysical(position);return true;
+  const result=await firstPosition(generation,fresh);
+  if(generation!==gpsGeneration||teleport.read().revision!==revision)return false;
+  acceptPhysical(result.position,{force:true,approximate:result.fast&&logic.gpsNeedsRefinement(result.position)});return true;
  }catch(error){
-  if(teleport.read().revision!==revision)return false;
-  publishPhysical('unavailable');throw error;
+  if(generation!==gpsGeneration||teleport.read().revision!==revision||error.obsolete)return false;
+  publishPhysical('unavailable');
+  if(gpsActive()&&error.code!==1)scheduleGPS(5000);
+  if(gpsActive()&&error.code===1){lastFix=searchFix=null;clearTimeout(fixExpiry);cancel();fallback('Autorisez la localisation pour voir vos départs automatiquement.');}
+  throw error;
  }
 }
 function paintBadge(badge,lineId){return WenareLineColours.apply(badge,lineColours.get(lineId));}
 const icon=mode=>({metro:'Ⓜ',rer:'Ⓡ',bus:'🚌',tram:'Ⓣ',train:'🚆',ter:'🚆',shuttle:'🚈',cable:'🚡',funicular:'🚞'}[mode]||'🚏');
 function badge(service){const e=element('span',icon(service.mode)+' '+label(service.mode)+' '+service.lineName,'line-badge mode-'+service.mode);e.title=label(service.mode)+' '+service.lineName;return paintBadge(e,service.lineId);}
-function controls(){document.querySelectorAll('[data-radius]').forEach(b=>b.setAttribute('aria-pressed',String(Number(b.dataset.radius)===radius)));$('radiusStatus').textContent='Rayon sélectionné : '+radius.toLocaleString('fr-FR')+' m';window.dispatchEvent(new CustomEvent('wenare:overview',{detail:{radius,manualRadius,enabled,transportCount:places.length+railPlaces.length,position:enabled?lastFix:null,exploration:{...context,center:enabled?center():null}}}));}
+function controls(){document.querySelectorAll('[data-radius]').forEach(b=>b.setAttribute('aria-pressed',String(Number(b.dataset.radius)===radius)));$('radiusStatus').textContent='Rayon sélectionné : '+radius.toLocaleString('fr-FR')+' m';window.dispatchEvent(new CustomEvent('wenare:overview',{detail:{radius,manualRadius,enabled,transportCount:places.length+railPlaces.length,position:enabled&&logic.validPosition(lastFix?.coords,lastFix?.timestamp)?lastFix:null,centerTimestamp:searchFix?.timestamp??null,exploration:{...context,center:enabled?center():null}}}));}
 const label=mode=>({metro:'Métro',rer:'RER',bus:'Bus',tram:'Tram',train:'Transilien',ter:'TER',shuttle:'Navette',cable:'Câble',funicular:'Funiculaire'}[mode]||'Transport');
 const say=text=>{$('nearbyOverviewStatus').textContent=text;$('nearbyOverviewStatus').classList.toggle('is-error',/⚠|indisponible|Autorisez|imprécise|trop ancienne|hors (de la )?période|aucun arrêt/i.test(text));};
-function cancel(clear=true){structureKey=null;sequence++;controller?.abort();controller=null;realtimeScheduler?.stop();clearTimeout(timer);clearInterval(tick);timer=tick=null;if(clear){places=[];railPlaces=[];scanned=[];railScanned=[];loading=false;results.clear();window.WenareTripCallsUI?.beforeRender?.();$('nearbyCards').replaceChildren();$('railCards').replaceChildren();$('railOverview').hidden=true;WenareRealtimeUI.syncDialog();}controls();}
-function fallback(text){enabled=false;publishPhysical('unavailable');controls();say(text);}
+function cancel(clear=true){structureKey=null;sequence++;controller?.abort();controller=null;realtimeScheduler?.stop();clearInterval(tick);tick=null;if(clear){places=[];railPlaces=[];scanned=[];railScanned=[];loading=false;results.clear();window.WenareTripCallsUI?.beforeRender?.();$('nearbyCards').replaceChildren();$('railCards').replaceChildren();$('railOverview').hidden=true;WenareRealtimeUI.syncDialog();}controls();}
+function fallback(text){enabled=false;clearTimeout(timer);timer=null;invalidateGPS();publishPhysical('unavailable');controls();say(text);}
 function element(tag,text,className){const e=document.createElement(tag);if(text!==undefined)e.textContent=text;if(className)e.className=className;return e;}
 function groupsFor(place,wall=Date.now(),mono=performance.now()){
  const observations=[],choices=[];for(const service of place.services){const row=results.get(service.key);if(!row)continue;if(row.error||!projected()&&row.realtime?.blocked){dataIssues=true;continue;}const now=row.clock.server+mono-row.clock.mono;if(Math.abs((wall-row.clock.wall)-(mono-row.clock.mono))>30000||now>=Date.parse(row.response.validUntilUtc)){dataIssues=true;continue;}choices.push(...(row.response.tripChoices||[]));const rtClock=row.realtime?.clock,clockTrusted=!!rtClock&&Math.abs((wall-rtClock.wall)-(mono-rtClock.mono))<=30000,reference=clockTrusted?rtClock.server+mono-rtClock.mono:now;const pairs=WenareRealtimeCore.merge(row.response.departures,row.realtime?.body,{now:reference,generationId:row.response.generationId,projected:projected(),consultationTime:context.at,clockTrusted:row.realtime?.body?clockTrusted:true},row.response.resolveVisit);for(const item of pairs){
@@ -157,7 +227,7 @@ function render(){
  select();controls();
  if(!loading)for(const id of expanded){const point=[...places,...railPlaces].find(p=>p.id===id);if(new Set(point?.groups.map(g=>g.lineId)).size<2){expanded.delete(id);preferredLine.delete(id);}}
  if(!loading)for(const [id,lineId] of preferredLine){const point=[...places,...railPlaces].find(p=>p.id===id);const ids=new Set(point?.groups.map(g=>g.lineId));if(!expanded.has(id)||ids.size<2||!ids.has(lineId))preferredLine.delete(id);}
- const signature=JSON.stringify({revision:context.revision,expanded:[...expanded],preferredLine:[...preferredLine],loading,dataIssues,places:[...places,...railPlaces].map(p=>[p.id,...p.groups.map(g=>[g.key,...g.events.map(i=>i.event.id)])])});if(signature===structureKey){const views=new Map([...places,...railPlaces].flatMap(p=>p.groups.flatMap(g=>g.events.map(i=>[pairKey(p,i),i.view]))));WenareRealtimeUI.refresh(views);return;}structureKey=signature;const focusedPlace=document.activeElement?.classList.contains('place-toggle')?document.activeElement.dataset.placeId:null;$('nearbyCards').replaceChildren();$('railCards').replaceChildren();$('railOverview').hidden=!railPlaces.length;if(!places.length&&center()&&enabled)$('nearbyCards').append(element('p',loading?'⏳ Recherche des départs dans les 60 minutes…':projectionNotice()||(dataIssues?'⚠ Horaires indisponibles ou expirés. Réessayez avec une connexion.':'🔎 Aucun départ dans les 60 minutes à moins de '+radius.toLocaleString('fr-FR')+' m.'),'nearby-empty'));
+ const signature=JSON.stringify({revision:context.revision,expanded:[...expanded],preferredLine:[...preferredLine],loading,dataIssues,places:[...places,...railPlaces].map(p=>[p.id,Math.round(p.distance),...p.groups.map(g=>[g.key,...g.events.map(i=>i.event.id)])])});if(signature===structureKey){const views=new Map([...places,...railPlaces].flatMap(p=>p.groups.flatMap(g=>g.events.map(i=>[pairKey(p,i),i.view]))));WenareRealtimeUI.refresh(views);return;}structureKey=signature;const focusedPlace=document.activeElement?.classList.contains('place-toggle')?document.activeElement.dataset.placeId:null;$('nearbyCards').replaceChildren();$('railCards').replaceChildren();$('railOverview').hidden=!railPlaces.length;if(!places.length&&center()&&enabled)$('nearbyCards').append(element('p',loading?'⏳ Recherche des départs dans les 60 minutes…':projectionNotice()||(dataIssues?'⚠ Horaires indisponibles ou expirés. Réessayez avec une connexion.':'🔎 Aucun départ dans les 60 minutes à moins de '+radius.toLocaleString('fr-FR')+' m.'),'nearby-empty'));
  for(const {i,place,target,prefix} of [...places.map((place,i)=>({place,i,target:'nearbyCards',prefix:'place'})),...railPlaces.map((place,i)=>({place,i,target:'railCards',prefix:'rail'}))]){
  const card=element('article',undefined,'departure-place');card.dataset.view='directions';
  const normalLines=logic.lineRows(place.groups).sort((a,b)=>a.lineName.localeCompare(b.lineName,'fr',{numeric:true}));
@@ -245,7 +315,7 @@ async function loadQueries(queries,mine,pool){
 }
 async function departures(mine){if(mine!==sequence||document.hidden||loading)return;loading=true;
  const domainRadii=window.WenareOpportunitiesUI?.radii();const radii=manualRadius||context.mode==='exploration'?[radius]:domainRadii||logic.RADII.filter(r=>r<=3000);
- if(window.WenareOpportunitiesUI?.transportNeeded()===false){radius=radii[0];scanned=[];railScanned=[];loading=false;render();return;}
+ if(window.WenareOpportunitiesUI?.transportNeeded()===false){radius=radii[0];scanned=[];railScanned=[];loading=false;render();finishScan();return;}
  for(const current of radii){if(mine!==sequence)return;radius=current;const pool=candidates.filter(p=>p.distance<=radius);scanned=[];
   for(let i=0;i<pool.length;i+=3){if(mine!==sequence)return;const batch=pool.slice(i,i+3);await loadQueries([...new Map(batch.flatMap(p=>p.services).map(s=>[s.key,s])).values()],mine,pool);if(mine!==sequence)return;scanned.push(...batch);render();if(places.length===3)break;}
   select();if(places.length||manualRadius)break;
@@ -254,24 +324,78 @@ async function departures(mine){if(mine!==sequence||document.hidden||loading)ret
  const railPool=candidates.filter(p=>p.distance<=radius&&p.services.some(s=>logic.isRail(s.mode))).map(p=>({...p,services:p.services.filter(s=>logic.isRail(s.mode))}));railScanned=[];
  for(let i=0;i<railPool.length;i+=3){if(mine!==sequence)return;const batch=railPool.slice(i,i+3);await loadQueries([...new Map(batch.flatMap(p=>p.services).map(s=>[s.key,s])).values()],mine,railPool);if(mine!==sequence)return;railScanned.push(...batch);render();if(railPlaces.length===3)break;}
  if(mine!==sequence||document.hidden)return;loading=false;render();syncRealtime();say(projectionNotice()||(!candidates.some(p=>p.distance<=radius)?'Aucun arrêt couvert dans ce rayon.':dataIssues?'⚠ Certains horaires sont indisponibles ou expirés. Départs vérifiés uniquement.':places.length?'🕒 60 prochaines minutes · les sens de départ sont regroupés.':'🔎 Aucun départ dans les 60 minutes dans ce rayon.'));
- $('nearbyOverviewAge').textContent=context.mode==='exploration'?'':'Position reçue à '+new Date(lastFix.timestamp).toLocaleTimeString('fr-FR',{timeZone:'Europe/Paris'})+' · précision ±'+Math.round(lastFix.coords.accuracy)+' m'+(lastFix.coords.accuracy>100?' · l’ordre des points proches peut être incertain.':'')+(Array.from(results.values()).some(r=>r.response?.clockSource==='device')?' · horaires calculés avec l’horloge de l’appareil.':'');
- clearInterval(tick);tick=setInterval(()=>render(),1000);clearTimeout(timer);timer=setTimeout(()=>{if(enabled&&!document.hidden)start(true);},60000);
+ positionAge();finishScan();
 }
-async function start(silent=false,reuseFix=false){silent=silent===true&&!!center()&&!!candidates.length;window.dispatchEvent(new Event('wenare:restart'));enabled=true;cancel(!silent);loading=false;if(document.hidden)return;controller=new AbortController();const mine=sequence;if(!silent){say(context.mode==='exploration'?'Recherche des départs autour du point exploré…':'Wenare vous localise et prépare vos départs…');$('nearbyOverviewAge').textContent='';}
+function finishScan(){
+ markGPS('firstResultsMs');
+ clearInterval(tick);tick=setInterval(()=>render(),1000);
+ drainProximity();
+}
+function scheduleMinute(){
+ if(timer!==null)return;
+ timer=setTimeout(()=>{timer=null;if(!enabled||document.hidden)return;scheduleMinute();
+  if(!center())return;
+  if(loading||catalogueBusy){minutePending=true;return;}
+  start(true,true,true);
+ },60000);
+}
+function drainProximity(){
+ if(!enabled||document.hidden||catalogueBusy||loading)return;
+ if(minutePending&&center()){minutePending=false;start(true,true,true);return;}
+ if(!pendingFix||!gpsActive())return;
+ if(!stationsCache){if(!catalogueBusy)start(false,true,true);return;}
+ const next=pendingFix;pendingFix=null;
+ if(!logic.validPosition(lastFix?.coords,lastFix?.timestamp))return;
+ searchFix=next;candidates=core.nearby(stationsCache,center(),stationsCache.length);
+ scanned=[];railScanned=[];if(!controller)controller=new AbortController();
+ departures(sequence);
+}
+async function start(silent=false,reuseFix=false,keepGPS=false){
+ silent=silent===true&&!!center()&&!!candidates.length;
+ if(!keepGPS){invalidateGPS();pendingFix=null;if(context.mode==='gps'&&!reuseFix)beginMetrics();}
+ window.dispatchEvent(new Event('wenare:restart'));enabled=true;cancel(!silent);loading=false;catalogueBusy=false;
+ if(document.hidden)return;
+ controller=new AbortController();const mine=sequence,generation=gpsGeneration;catalogueBusy=true;
+ if(!silent){say(context.mode==='exploration'?'Recherche des départs autour du point exploré…':'Wenare vous localise et prépare vos départs…');positionAge();}
+ scheduleMinute();
  const catalogue=catalogues(mine);
  if(context.mode==='gps'){
- if(!navigator.geolocation){fallback('Localisation indisponible sur cet appareil. Actualisez la page pour réessayer.');return;}
- let fix;try{fix=await physicalPosition(reuseFix);}catch(error){if(mine===sequence)fallback(error.code===1?'Autorisez la localisation pour voir vos départs automatiquement. Autorisez-la dans les paramètres du navigateur, puis actualisez la page.':'Position indisponible. Actualisez la page pour réessayer.');return;}
- if(mine!==sequence||fix.requestId!==physicalRequest)return;acceptPhysical(fix.position);
+  if(!navigator.geolocation){catalogueBusy=false;fallback('Localisation indisponible sur cet appareil. Actualisez la page pour réessayer.');return;}
+  if(!(reuseFix&&logic.validPosition(lastFix?.coords,lastFix?.timestamp))&&!keepGPS){
+   try{
+    const result=await firstPosition(generation);
+    if(mine!==sequence||generation!==gpsGeneration)return;
+    acceptPhysical(result.position,{force:true,approximate:result.fast&&logic.gpsNeedsRefinement(result.position)});
+    searchFix=lastFix;controls();
+   }catch(error){
+    if(mine!==sequence||generation!==gpsGeneration||error.obsolete)return;
+    if(error.code===1){catalogueBusy=false;lastFix=searchFix=null;clearTimeout(fixExpiry);fallback('Autorisez la localisation pour voir vos départs automatiquement. Autorisez-la dans les paramètres du navigateur, puis actualisez la page.');return;}
+    say('Position indisponible. Nouvelle tentative de localisation…');
+    // Keep retry independent of network; the next successful fix restarts
+    // the local search using the loaded catalogue.
+    gpsFailures=1;scheduleGPS(5000);
+   }
+  }else if(!searchFix||!keepGPS){searchFix=lastFix;if(!keepGPS)motion=logic.gpsMotion(motion,null,lastFix);}
+  if(!keepGPS&&lastFix&&logic.validPosition(lastFix.coords,lastFix.timestamp)){
+   refining=logic.gpsNeedsRefinement(lastFix);publishPhysical('ready');positionAge();
+   scheduleGPS(refining?0:logic.gpsInterval(motion.speed));
+  }
  }
- const stations=await catalogue;if(mine!==sequence||!stations)return;publishPhysical('stale');if(!stations.length){candidates=[];render();say('⚠ Données de transport indisponibles.');return;}
- if(!silent)results.clear();else for(const row of results.values())row.refreshPending=true;scanned=[];railScanned=[];candidates=core.nearby(stations,center(),stations.length);if(!silent){places=[];render();say('Chargement des horaires de toutes les lignes…');}await departures(mine);
+ const stations=await catalogue;if(mine!==sequence||!stations)return;catalogueBusy=false;stationsCache=stations;markGPS('catalogueReadyMs');
+ if(pendingFix&&context.mode==='gps'){searchFix=pendingFix;pendingFix=null;}
+ if(context.mode==='gps'&&!center()){candidates=[];render();return;}
+ publishPhysical('stale');positionAge();
+ if(!stations.length){candidates=[];render();say('⚠ Données de transport indisponibles.');return;}
+ if(!silent)results.clear();else for(const row of results.values())row.refreshPending=true;
+ scanned=[];railScanned=[];candidates=core.nearby(stations,center(),stations.length);
+ if(!silent){places=[];render();say('Chargement des horaires de toutes les lignes…');}
+ await departures(mine);
 }
 async function selectRadius(value){
  if(![250,500,1000,3000,5000,10000].includes(value)||!center()||!enabled)return false;
  manualRadius=true;radius=value;
  if(!candidates.length){controls();return true;}
- cancel();controller=new AbortController();places=[];render();say('Chargement des horaires dans le rayon choisi…');await departures(sequence);return true;
+ cancel();loading=false;controller=new AbortController();places=[];render();say('Chargement des horaires dans le rayon choisi…');await departures(sequence);return true;
 }
 document.querySelectorAll('[data-radius]').forEach(button=>button.onclick=()=>selectRadius(Number(button.dataset.radius)));
 window.addEventListener('wenare:teleportation',event=>{
@@ -282,9 +406,10 @@ window.addEventListener('wenare:teleportation',event=>{
  start(false,true);
 });
 controls();
- document.addEventListener('visibilitychange',()=>{if(document.hidden){cancel();say('Consultation suspendue pendant votre absence.');}else if(enabled){if(!projected())realtime?.invalidateConfig();start();}});
- window.addEventListener('online',()=>{if(enabled&&!document.hidden){if(!projected())realtime?.invalidateConfig();start(true);}});
+ document.addEventListener('visibilitychange',()=>{if(document.hidden){invalidateGPS();clearTimeout(timer);timer=null;cancel();catalogueBusy=false;say('Consultation suspendue pendant votre absence.');}else if(enabled){if(!projected())realtime?.invalidateConfig();start();}});
+ window.addEventListener('pagehide',()=>{invalidateGPS();clearTimeout(timer);timer=null;});
+ window.addEventListener('online',()=>{if(enabled&&!document.hidden){if(!projected())realtime?.invalidateConfig();if(!catalogueBusy&&!loading)start(true,true,true);}});
  window.addEventListener('pageshow',event=>{if(event.persisted&&enabled){if(!projected())realtime?.invalidateConfig();start();}});
- window.WenareOverview={returnToPosition,selectRadius,resolveStop:call=>teleportCore.resolveStop(call,locations),refreshDepartures(){if(!enabled||!center()||!candidates.length)return;cancel(false);for(const row of results.values())row.refreshPending=true;loading=false;scanned=[];railScanned=[];controller=new AbortController();departures(sequence);},refreshDomain(){if(!enabled||!center()||!candidates.length)return;cancel(false);loading=false;scanned=[];railScanned=[];controller=new AbortController();render();departures(sequence);}};
+ window.WenareOverview={returnToPosition,selectRadius,gpsMetrics(){const {started,...durations}=gpsMetrics;return {...durations};},resolveStop:call=>teleportCore.resolveStop(call,locations),refreshDepartures(){if(!enabled||!center()||!candidates.length||catalogueBusy)return;cancel(false);for(const row of results.values())row.refreshPending=true;loading=false;scanned=[];railScanned=[];controller=new AbortController();departures(sequence);},refreshDomain(){if(!enabled||!center()||!candidates.length||catalogueBusy)return;cancel(false);loading=false;scanned=[];railScanned=[];controller=new AbortController();render();departures(sequence);}};
  start();
 })();

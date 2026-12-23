@@ -149,6 +149,7 @@
     situation=prefix+(known&&place.relation==='near'?'Je suis près de '+place.label+'.':
      known&&place.relation==='at'?'Je suis '+locationText(place.label)+'.':
      'Lieu non identifié.');
+    if(physical.approximate)situation+=' Position approximative'+(physical.refining?' — affinage en cours.':'.');
    }else situation=prefix+(physical?.status==='pending'?'Localisation en cours…':'Ma position est indisponible.');
   }
   return {situation,question,exploration,status:exploration?'Téléportation active':''};
@@ -167,3 +168,4 @@
  }
  return {parisInstant,normalizeLabel,destination,fromPlace,resolveStop,createState,createFavorites,time,clockText,locationText,freshPosition,presentation};
 });
+

@@ -72,7 +72,7 @@ async function assertMotion(page,active){
   await page.locator('#returnToPosition').click();
   await page.waitForFunction(()=>pendingGPS.length===2);
   await page.evaluate(auber=>WenareTeleportationUI.explore({...auber,label:'Auber'}),auber);
-  await page.evaluate(origin=>pendingGPS[1].ok({timestamp:Date.now(),coords:{latitude:origin.lat,longitude:origin.lon,accuracy:10}}),origin);
+  await page.evaluate(origin=>pendingGPS[1].ok({timestamp:Date.now(),coords:{latitude:origin.lat,longitude:origin.lon,accuracy:10,speed:0}}),origin);
   await page.waitForTimeout(100);
   assert.equal(await page.evaluate(()=>WenareTeleportationUI.read().destination.label),'Auber');
   assert.match(await page.locator('#wenareSituation').innerText(),/Je me projette à Auber/);
@@ -80,7 +80,7 @@ async function assertMotion(page,active){
 
   await page.locator('#returnToPosition').click();
   await page.waitForFunction(()=>pendingGPS.length===3);
-  await page.evaluate(origin=>pendingGPS[2].ok({timestamp:Date.now(),coords:{latitude:origin.lat,longitude:origin.lon,accuracy:10}}),origin);
+  await page.evaluate(origin=>pendingGPS[2].ok({timestamp:Date.now(),coords:{latitude:origin.lat,longitude:origin.lon,accuracy:10,speed:0}}),origin);
   await page.waitForFunction(()=>WenareTeleportationUI.read().mode==='gps');
   await assertMotion(page,false);
   assert.match(await page.locator('#wenareSituation').innerText(),/Je suis près de.*Poissy/);

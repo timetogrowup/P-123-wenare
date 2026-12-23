@@ -27,7 +27,7 @@ module.exports=async function testMultiline(browser,name){
    const departures=window.multilineFixtureDrop&&query.lineId==='b'?[]:[event,following];
    return {query,response:{schemaVersion:1,query,serverTimeUtc:iso(Date.now()),generationId:'fixture-generation',validUntilUtc:iso(base+86400000),departures,tripChoices:[],neighbours:()=>[null,event,following],resolveVisit:()=>null,clockSource:'server'}};
   })});
-  navigator.geolocation.getCurrentPosition=ok=>ok({timestamp:Date.now(),coords:{latitude:48.85,longitude:2.35,accuracy:10}});
+  navigator.geolocation.getCurrentPosition=ok=>ok({timestamp:Date.now(),coords:{latitude:48.85,longitude:2.35,accuracy:10,speed:0}});
  },base);
  await page.route('**/departures-config.json',r=>r.fulfill({json:{schemaVersion:1,apiBase:null,realtime:{enabled:false,apiVersion:2}}}));
  await page.route('**/distribution/**',r=>r.abort());
