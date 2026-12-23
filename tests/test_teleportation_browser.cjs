@@ -23,18 +23,20 @@ const data={
  patterns:[]
 };
 
-async function fixture(context,denyGPS=false,overrides={}){
+async function fixture(context,denyGPS=false,overrides={},manualGPS=false){
  const page=await context.newPage(),errors=[];
  page.on('pageerror',error=>errors.push(error.message));
  await page.clock.install({time:now});
- await page.addInitScript(({data,origin,now,denyGPS})=>{
+ await page.addInitScript(({data,origin,now,denyGPS,manualGPS})=>{
   window.fixture={data,now,requests:[],walking:[]};
-  navigator.geolocation.getCurrentPosition=(success,error)=>{
+  window.gpsRequests=[];
+  navigator.geolocation.getCurrentPosition=(success,error,options)=>{
    window.gpsCalls=(window.gpsCalls||0)+1;
+   if(manualGPS){window.gpsRequests.push({success,error,options});return;}
    if(denyGPS)error({code:1});
-   else success({timestamp:Date.now(),coords:{latitude:origin.lat,longitude:origin.lon,accuracy:10}});
+   else success({timestamp:Date.now(),coords:{latitude:origin.lat,longitude:origin.lon,accuracy:10,speed:0}});
   };
- },{data,origin,now,denyGPS});
+ },{data,origin,now,denyGPS,manualGPS});
  const patches={
   'network.js':"window.MMIReference.update=async()=>{throw Error('No metro fixture')}; window.MMIReference.read=async()=>null;",
   'mobility.js':"window.WenareMobility.load=async()=>({data:fixture.data,manifest:{catalogueVersion:3,qa:{modeLines:{rer:1,bus:1}},networkSha256:'fixture'}});",

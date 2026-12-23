@@ -2,6 +2,31 @@
 (function(root,factory){const api=factory();if(typeof module==='object'&&module.exports)module.exports=api;else root.WenareNearby=api})(typeof globalThis!=='undefined'?globalThis:this,function(){'use strict';
 function mergePlaces(catalogues){const places=new Map();for(const catalogue of catalogues)for(const station of catalogue){let p=places.get(station.id);if(!p){p={...station,services:[]};places.set(station.id,p);}const keys=new Set(p.services.map(s=>s.key));for(const s of station.services)if(!keys.has(s.key)){p.services.push(s);keys.add(s.key);}}return [...places.values()];}
 function validPosition(coords,timestamp,now=Date.now()){return coords&&Number.isFinite(coords.latitude)&&Math.abs(coords.latitude)<=90&&Number.isFinite(coords.longitude)&&Math.abs(coords.longitude)<=180&&Number.isFinite(coords.accuracy)&&coords.accuracy>=0&&coords.accuracy<=1000&&Number.isFinite(timestamp)&&Math.abs(now-timestamp)<=60000;}
+// Local GPS policy; speeds are metres/second, intervals milliseconds.
+function gpsDistance(a,b){if(!a?.coords||!b?.coords)return Infinity;const r=Math.PI/180,x=a.coords,y=b.coords,h=Math.sin((y.latitude-x.latitude)*r/2)**2+Math.cos(x.latitude*r)*Math.cos(y.latitude*r)*Math.sin((y.longitude-x.longitude)*r/2)**2;return 6371000*2*Math.asin(Math.sqrt(Math.min(1,Math.max(0,h))));}
+function gpsSpeed(previous,next){
+ const n=next?.coords?.speed;if(Number.isFinite(n)&&n>=0&&n<=150&&next.coords.accuracy<=100)return n;
+ if(!previous||!next||previous.coords.accuracy>100||next.coords.accuracy>100)return null;
+ const dt=(next.timestamp-previous.timestamp)/1000;if(dt<1||dt>90)return null;
+ const distance=gpsDistance(previous,next),uncertainty=Math.max(previous.coords.accuracy,next.coords.accuracy);
+ if(distance<=uncertainty)return 0;
+ const v=distance/dt;return v<=150?v:null;
+}
+function gpsMotion(state,previous,next){
+ const observed=gpsSpeed(previous,next);if(observed===null)return {speed:null,still:0};
+ if(observed<0.5){const direct=Number.isFinite(next?.coords?.speed)&&next.coords.accuracy<=25;const still=direct?2:(state?.still||0)+1;return {speed:still>=2?0:state?.speed??null,still};}
+ const prior=state?.speed;return {speed:Number.isFinite(prior)&&prior>=0.5&&observed/prior>=0.5&&observed/prior<=2?0.35*prior+0.65*observed:observed,still:0};
+}
+function gpsInterval(speed){return speed===null||!Number.isFinite(speed)?5000:speed<0.5?30000:Math.round(Math.max(2000,Math.min(45000,25000/speed)));}
+function gpsNeedsRefinement(fix,now=Date.now()){return !fix||fix.coords.accuracy>25||now-fix.timestamp>5000;}
+function gpsBetter(previous,next,now=Date.now()){
+ if(!validPosition(next?.coords,next?.timestamp,now))return false;
+ if(!validPosition(previous?.coords,previous?.timestamp,now))return true;
+ if(next.timestamp<previous.timestamp)return false;
+ if(next.timestamp===previous.timestamp)return next.coords.accuracy<previous.coords.accuracy;
+ return !(now-previous.timestamp<30000&&next.coords.accuracy>Math.max(100,2*previous.coords.accuracy)&&gpsDistance(previous,next)<=Math.max(previous.coords.accuracy,next.coords.accuracy));
+}
+function gpsRecenter(previous,next){return !previous||gpsDistance(previous,next)>=Math.max(25,previous.coords.accuracy,next.coords.accuracy)||next.coords.accuracy<=previous.coords.accuracy*0.7&&previous.coords.accuracy-next.coords.accuracy>=10;}
 function activeEvents(events,now,presentation){return events.map(event=>({event,view:presentation(event,now)})).filter(r=>r.view?.active&&Number.isFinite(r.view.time)).sort((a,b)=>a.view.time-b.view.time).slice(0,2);}
 function departureGroups(observations,stops){const groups=new Map();for(const {service,event,view} of observations){const point=stops.get(event.nextStopId);if(!point||!view?.active||!Number.isFinite(view.time))continue;const placeId=point.parent_station||point.stop_id,place=stops.get(placeId)||point,key=JSON.stringify([service.lineId,placeId]);if(!groups.has(key))groups.set(key,{key,lineId:service.lineId,lineName:service.lineName,mode:service.mode,nextPlaceId:placeId,nextName:place.stop_name,events:new Map()});const g=groups.get(key),id=event.tripRef&&Number.isSafeInteger(event.nextStopSequence)?JSON.stringify([event.serviceDate,event.tripRef,event.nextStopSequence]):event.id,previous=g.events.get(id);if(!previous||view.time<previous.view.time)g.events.set(id,{event,view});}return [...groups.values()].map(g=>({...g,events:[...g.events.values()].sort((a,b)=>a.view.time-b.view.time).slice(0,2)})).sort((a,b)=>a.mode.localeCompare(b.mode)||a.lineName.localeCompare(b.lineName,'fr',{numeric:true})||a.nextName.localeCompare(b.nextName,'fr'));}
 const RADII=Object.freeze([250,500,1000,3000,5000,10000]);
@@ -14,5 +39,5 @@ function selectSections(candidates,groupsByPlace,railCandidates=candidates){cons
 function directionGroups(observations){const groups=new Map();for(const {service,event,view} of observations){if(!view?.active||!Number.isFinite(view.time))continue;const direction=event.gtfsDirectionId==='0'||event.gtfsDirectionId==='1'?event.gtfsDirectionId:null,key=JSON.stringify([service.lineId,direction,direction===null?event.directionId:null]);if(!groups.has(key))groups.set(key,{key,lineId:service.lineId,lineName:service.lineName,mode:service.mode,gtfsDirectionId:direction,events:new Map()});const g=groups.get(key),id=event.tripRef&&Number.isSafeInteger(event.nextStopSequence)?JSON.stringify([event.serviceDate,event.tripRef,event.nextStopSequence]):event.id,previous=g.events.get(id);if(!previous||view.time<previous.view.time)g.events.set(id,{event,view});}return [...groups.values()].map(g=>{const events=[...g.events.values()].sort((a,b)=>a.view.time-b.view.time).slice(0,2);return {...g,events,nextPlaceId:g.gtfsDirectionId??'unknown',nextName:events[0].event.destinationName||'Destination non renseignée'};}).sort((a,b)=>a.lineName.localeCompare(b.lineName,'fr',{numeric:true})||String(a.gtfsDirectionId??'unknown').localeCompare(String(b.gtfsDirectionId??'unknown')));}
 function lineRows(groups){const lines=new Map();for(const group of groups){if(!group.events.length)continue;if(!lines.has(group.lineId))lines.set(group.lineId,{lineId:group.lineId,lineName:group.lineName,mode:group.mode,directions:[]});lines.get(group.lineId).directions.push(group);}return [...lines.values()].map(line=>({...line,directions:line.directions.sort((a,b)=>a.gtfsDirectionId!==undefined||b.gtfsDirectionId!==undefined?String(a.gtfsDirectionId??'unknown').localeCompare(String(b.gtfsDirectionId??'unknown')):a.nextName.localeCompare(b.nextName,'fr')),nextTime:Math.min(...line.directions.map(g=>g.events[0].view.time))}));}
 function compactWait(view){const label=String(view?.label||'');if(label.startsWith('Moins'))return '<1′';const minutes=label.match(/(?:Dans |dans )?(\d+) min/);return minutes?minutes[1]+'′':label||'—';}
-return {isRail,mergePlaces,validPosition,activeEvents,departureGroups,RADII,automaticRadius,withinRadius,imminent,selectUsefulPlaces,selectSections,lineRows,compactWait,directionGroups};
+return {gpsDistance,gpsSpeed,gpsMotion,gpsInterval,gpsNeedsRefinement,gpsBetter,gpsRecenter,isRail,mergePlaces,validPosition,activeEvents,departureGroups,RADII,automaticRadius,withinRadius,imminent,selectUsefulPlaces,selectSections,lineRows,compactWait,directionGroups};
 });

@@ -27,7 +27,7 @@ async function assertScreenReaderOnly(locator,message){
    window.gpsCalls=0;
    navigator.geolocation.getCurrentPosition=ok=>{
     window.gpsCalls++;
-    ok({timestamp:Date.now(),coords:{latitude:48.9478,longitude:2.0328,accuracy:15}});
+    ok({timestamp:Date.now(),coords:{latitude:48.9478,longitude:2.0328,accuracy:15,speed:0}});
    };
   });
   await page.goto('http://127.0.0.1:8765/');

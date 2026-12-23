@@ -1,7 +1,7 @@
 const {chromium,webkit}=require('playwright'),assert=require('node:assert/strict'),fs=require('node:fs');
 (async()=>{const name=process.env.MMI_BROWSER||'chromium',browser=await({chromium,webkit}[name]).launch({headless:true});try{
  const c=await browser.newContext({viewport:{width:390,height:844},serviceWorkers:'block'}),page=await c.newPage(),errors=[];page.setDefaultTimeout(60000);page.on('pageerror',e=>errors.push(e.message));
- await page.addInitScript(()=>{window.gpsCalls=0;navigator.geolocation.getCurrentPosition=ok=>{window.gpsCalls++;ok({timestamp:Date.now(),coords:{latitude:48.9478,longitude:2.0328,accuracy:15}});};});
+ await page.addInitScript(()=>{window.gpsCalls=0;navigator.geolocation.getCurrentPosition=ok=>{window.gpsCalls++;ok({timestamp:Date.now(),coords:{latitude:48.9478,longitude:2.0328,accuracy:15,speed:0}});};});
  await page.goto('http://127.0.0.1:8765/');assert.equal(await page.locator('html').getAttribute('data-motion'),'running');await page.evaluate(()=>WenareOpportunitiesUI.selectCategory('all'));await page.waitForSelector('.opportunity-card');
  assert.equal(await page.locator('.motion-plane').count(),2);assert.equal(await page.locator('.motion-logo .wenare-mark').count(),1);await page.waitForTimeout(700);
  const gps=await page.evaluate(()=>window.gpsCalls);fs.mkdirSync('qa-motion',{recursive:true});const signatures=new Set();

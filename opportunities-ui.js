@@ -52,7 +52,7 @@ function render(force=false){
  window.dispatchEvent(new CustomEvent('wenare:domain',{detail:{category}}));
  const p=position(),active=category==='all'||category==='transport';$('transportOverview').hidden=!active;$('nearbyOverviewStatus').hidden=!!p&&!active;
  document.querySelectorAll('[data-domain]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.domain===category)));syncCategoryMotion();
- const identity=JSON.stringify([category,snapshot?.radius,snapshot?.manualRadius,snapshot?.position?.timestamp,snapshot?.exploration?.revision,!!catalogue,catalogue?Date.now()>=Date.parse(catalogue.manifest.validUntilUtc):false,error,stopped,core.parisDay()]);if(!force&&identity===key){radiusStatus();return;}key=identity;
+ const identity=JSON.stringify([category,snapshot?.radius,snapshot?.manualRadius,snapshot?.centerTimestamp,snapshot?.exploration?.revision,!!catalogue,catalogue?Date.now()>=Date.parse(catalogue.manifest.validUntilUtc):false,error,stopped,core.parisDay()]);if(!force&&identity===key){radiusStatus();return;}key=identity;
  $('opportunityOverview').replaceChildren();publishMap();if(category==='transport'){$('domainResultsStatus').textContent='';resultCount=0;radiusStatus();return;}
  const selected=core.CATEGORIES.filter(c=>c.id!=='transport'&&(category==='all'||category===c.id));let total=0;
  for(const c of selected){const section=el('section',undefined,'opportunity-section'),h=el('h3',c.icon+' '+c.title,'opportunity-title'),rows=catalogue&&p?core.select(catalogue.items[c.id]||[],p,snapshot.radius):[];

@@ -6,7 +6,7 @@ const {chromium,webkit}=require('playwright'),fs=require('node:fs'),assert=requi
  page.setDefaultTimeout(45000);page.setDefaultNavigationTimeout(45000);
  const watchdog=setTimeout(()=>{console.error(name+' browser recipe exceeded 3 minutes');process.exit(1);},180000);watchdog.unref();
  page.on('pageerror',e=>errors.push(String(e)));await page.clock.install({time:now});
- await page.addInitScript(({lat,lon})=>{navigator.geolocation.getCurrentPosition=ok=>{window.gpsCalls=(window.gpsCalls||0)+1;ok({timestamp:Date.now(),coords:{latitude:lat,longitude:lon,accuracy:10}});};},{lat:point[2],lon:point[3]});
+ await page.addInitScript(({lat,lon})=>{navigator.geolocation.getCurrentPosition=ok=>{window.gpsCalls=(window.gpsCalls||0)+1;ok({timestamp:Date.now(),coords:{latitude:lat,longitude:lon,accuracy:10,speed:0}});};},{lat:point[2],lon:point[3]});
  await page.addInitScript(now=>{const original=window.fetch.bind(window);window.fetch=async(...args)=>{const response=await original(...args),input=args[0],url=new URL(typeof input==='string'?input:input.url,location.href);if(!url.pathname.includes('/distribution/'))return response;const headers=new Headers(response.headers);headers.set('date',new Date(now).toUTCString());headers.set('age','0');return new Response(response.body,{status:response.status,statusText:response.statusText,headers});};},now);
  async function ready(destination){
   try {
