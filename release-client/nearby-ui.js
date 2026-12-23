@@ -8,7 +8,7 @@ const hour=value=>teleportCore.time(value,context.at??Date.now());
 let sequence=0,controller=null,timer=null,tick=null,enabled=true,places=[],sources={},lastFix=null,results=new Map(),stopIndex=new Map();
 let scanned=[],railScanned=[],railPlaces=[],loading=false,dataIssues=false;
 let candidates=[],radius=250,manualRadius=false;
-const expanded=new Set();
+const expanded=new Set(),preferredLine=new Map();
 let lineColours=new Map();
 const realtime=window.WenareRealtimeLoader?.create();
 const realtimeScheduler=realtime&&WenareRealtimeLoader.createScheduler?WenareRealtimeLoader.createScheduler({loader:realtime,isActive:()=>enabled&&!document.hidden&&navigator.onLine!==false&&!document.querySelector('dialog[open]:not(#passage-detail)')&&!projected()&&window.WenareOpportunitiesUI?.transportNeeded()!==false,onRecord(query,record,revision){if(revision!==sequence)return;const row=results.get(WenareRealtimeLoader.serviceKey(query));if(!row?.response||row.response.generationId!==query.generationId)return;row.realtime=record;render();}}):null;
@@ -153,21 +153,25 @@ function projectionNotice(){
 function select(){dataIssues=false;const wall=Date.now(),mono=performance.now(),all=[...new Map([...railScanned,...scanned].map(p=>[p.id,p])).values()],groups=new Map(all.map(p=>[p.id,groupsFor(p,wall,mono)])),sections=logic.selectSections(scanned,groups,railScanned);places=sections.primary;railPlaces=sections.rail;}
 function render(){
  scheduleMeasurement();
- const active=document.activeElement,focusedTeleport=active?.dataset.nearbyTeleport,focusedTrip=active?.classList.contains('trip-calls-trigger')?{placeId:active.dataset.placeId,lineId:active.dataset.lineId,direction:active.dataset.direction}:null;
- select();controls();const signature=JSON.stringify({revision:context.revision,expanded:[...expanded],loading,dataIssues,places:[...places,...railPlaces].map(p=>[p.id,...p.groups.map(g=>[g.key,...g.events.map(i=>i.event.id)])])});if(signature===structureKey){const views=new Map([...places,...railPlaces].flatMap(p=>p.groups.flatMap(g=>g.events.map(i=>[pairKey(p,i),i.view]))));WenareRealtimeUI.refresh(views);return;}structureKey=signature;const focusedPlace=document.activeElement?.classList.contains('place-toggle')?document.activeElement.dataset.placeId:null;$('nearbyCards').replaceChildren();$('railCards').replaceChildren();$('railOverview').hidden=!railPlaces.length;if(!places.length&&center()&&enabled)$('nearbyCards').append(element('p',loading?'⏳ Recherche des départs dans les 60 minutes…':projectionNotice()||(dataIssues?'⚠ Horaires indisponibles ou expirés. Réessayez avec une connexion.':'🔎 Aucun départ dans les 60 minutes à moins de '+radius.toLocaleString('fr-FR')+' m.'),'nearby-empty'));
+ const active=document.activeElement,focusedLine=active?.classList.contains('multi-line-trigger')?{placeId:active.dataset.placeId,lineId:active.dataset.lineId}:null,focusedTeleport=active?.dataset.nearbyTeleport,focusedTrip=active?.classList.contains('trip-calls-trigger')?{placeId:active.dataset.placeId,lineId:active.dataset.lineId,direction:active.dataset.direction}:null;
+ select();controls();
+ if(!loading)for(const [id,lineId] of preferredLine){const point=[...places,...railPlaces].find(p=>p.id===id);const ids=new Set(point?.groups.map(g=>g.lineId));if(!expanded.has(id)||ids.size<2||!ids.has(lineId))preferredLine.delete(id);}
+ const signature=JSON.stringify({revision:context.revision,expanded:[...expanded],preferredLine:[...preferredLine],loading,dataIssues,places:[...places,...railPlaces].map(p=>[p.id,...p.groups.map(g=>[g.key,...g.events.map(i=>i.event.id)])])});if(signature===structureKey){const views=new Map([...places,...railPlaces].flatMap(p=>p.groups.flatMap(g=>g.events.map(i=>[pairKey(p,i),i.view]))));WenareRealtimeUI.refresh(views);return;}structureKey=signature;const focusedPlace=document.activeElement?.classList.contains('place-toggle')?document.activeElement.dataset.placeId:null;$('nearbyCards').replaceChildren();$('railCards').replaceChildren();$('railOverview').hidden=!railPlaces.length;if(!places.length&&center()&&enabled)$('nearbyCards').append(element('p',loading?'⏳ Recherche des départs dans les 60 minutes…':projectionNotice()||(dataIssues?'⚠ Horaires indisponibles ou expirés. Réessayez avec une connexion.':'🔎 Aucun départ dans les 60 minutes à moins de '+radius.toLocaleString('fr-FR')+' m.'),'nearby-empty'));
  for(const {i,place,target,prefix} of [...places.map((place,i)=>({place,i,target:'nearbyCards',prefix:'place'})),...railPlaces.map((place,i)=>({place,i,target:'railCards',prefix:'rail'}))]){
  const card=element('article',undefined,'departure-place');card.dataset.view='directions';
- const groups=place.groups,lineStates=new Map(place.services.map(service=>[service.lineId,{service}])),partial=dataIssues,list=element('ul',undefined,'all-departures'),shown=new Set();
- for(const group of groups){shown.add(group.lineId);const li=element('li'),name=element('div',undefined,'departure-service');li.dataset.lineId=group.lineId;const tripButton=badge(group);const action=document.createElement('button');action.type='button';action.className=tripButton.className+' trip-calls-trigger';action.style.cssText=tripButton.style.cssText;if(tripButton.dataset.officialColour)action.dataset.officialColour=tripButton.dataset.officialColour;action.textContent=tripButton.textContent;action.dataset.placeId=String(place.id);action.dataset.lineId=group.lineId;action.dataset.direction=String(group.gtfsDirectionId??'unknown');action.title='Voir tous les arrêts jusqu’au terminus';action.setAttribute('aria-label',label(group.mode)+' '+group.lineName+' vers '+group.nextName+' : voir les arrêts jusqu’au terminus');action.onclick=event=>{event.stopPropagation();window.WenareTripCallsUI?.open(group,place,action);};name.append(action,element('span',(group.gtfsDirectionId===null?'Sens non renseigné · ':'')+'→ '+group.nextName));li.append(name);const times=element('p',undefined,'departure-times');group.events.forEach((item,j)=>{const wrap=element('span');if(j)wrap.append(document.createTextNode('Puis '));wrap.append(pairNode(place,item,group.mode,'detail',j>0),document.createTextNode(' → '+(item.event.destinationName||'Destination non renseignée')+(projected()?'':' · prévu '+new Date(item.event.scheduledTimeUtc).toLocaleTimeString('fr-FR',{timeZone:'Europe/Paris',hour:'2-digit',minute:'2-digit'}))));times.append(wrap);});if(group.events.length===1)times.append(element('span','Puis : aucun dans les 60 min'));li.append(times);list.append(li);}
- const lines=logic.lineRows(groups).sort((a,b)=>a.lineName.localeCompare(b.lineName,'fr',{numeric:true}));
- const summary=element('div',undefined,'place-summary'),detailId=prefix+'-detail-'+i,open=expanded.has(place.id);
+ const normalLines=logic.lineRows(place.groups).sort((a,b)=>a.lineName.localeCompare(b.lineName,'fr',{numeric:true}));
+ const open=expanded.has(place.id),multi=normalLines.length>1,chosen=open&&multi&&normalLines.some(l=>l.lineId===preferredLine.get(place.id))?preferredLine.get(place.id):null;
+ const prioritise=items=>chosen===null?items:[...items.filter(item=>item.lineId===chosen),...items.filter(item=>item.lineId!==chosen)];
+ const lines=prioritise(normalLines),groups=prioritise(place.groups),partial=dataIssues,list=element('ul',undefined,'all-departures');
+ for(const group of groups){const li=element('li'),name=element('div',undefined,'departure-service');li.dataset.lineId=group.lineId;const tripButton=badge(group);const action=document.createElement('button');action.type='button';action.className=tripButton.className+' trip-calls-trigger';action.style.cssText=tripButton.style.cssText;if(tripButton.dataset.officialColour)action.dataset.officialColour=tripButton.dataset.officialColour;action.textContent=tripButton.textContent;action.dataset.placeId=String(place.id);action.dataset.lineId=group.lineId;action.dataset.direction=String(group.gtfsDirectionId??'unknown');action.title='Voir tous les arrêts jusqu’au terminus';action.setAttribute('aria-label',label(group.mode)+' '+group.lineName+' vers '+group.nextName+' : voir les arrêts jusqu’au terminus');action.onclick=event=>{event.stopPropagation();window.WenareTripCallsUI?.open(group,place,action);};name.append(action,element('span',(group.gtfsDirectionId===null?'Sens non renseigné · ':'')+'→ '+group.nextName));li.append(name);const times=element('p',undefined,'departure-times');group.events.forEach((item,j)=>{const wrap=element('span');if(j)wrap.append(document.createTextNode('Puis '));wrap.append(pairNode(place,item,group.mode,'detail',j>0),document.createTextNode(' → '+(item.event.destinationName||'Destination non renseignée')+(projected()?'':' · prévu '+new Date(item.event.scheduledTimeUtc).toLocaleTimeString('fr-FR',{timeZone:'Europe/Paris',hour:'2-digit',minute:'2-digit'}))));times.append(wrap);});if(group.events.length===1)times.append(element('span','Puis : aucun dans les 60 min'));li.append(times);list.append(li);}
+ const summary=element('div',undefined,'place-summary'),detailId=prefix+'-detail-'+i;
  const toggle=element('button',place.name,'place-toggle');toggle.type='button';toggle.dataset.placeId=place.id;summary.dataset.placeId=place.id;toggle.setAttribute('aria-expanded',String(open));toggle.setAttribute('aria-controls',detailId);
  const row1=element('span',undefined,'summary-row place-heading'),title=element('h2',place.name,'place-name');title.title=place.name;
  row1.append(element('span','📍','place-pin'),title,element('span',Math.ceil(place.distance)+' m','place-distance'),element('span',open?'⌃':'⌄','place-chevron'));
  const row2=element('span',undefined,'summary-row'),row3=element('span',undefined,'summary-row');
  const walk=context.mode==='exploration'?'Depuis le point exploré':'🚶 ≈ '+core.walkingMinutes(place.distance)+' min';
  const visible=lines.slice(0,2),hiddenLines=lines.length-visible.length;
- if(hiddenLines){const extra=element('span','＋'+hiddenLines,'summary-extra');extra.title=hiddenLines+' autres lignes dans le détail';row1.insertBefore(extra,row1.lastChild);}
+ if(hiddenLines&&open){const extra=element('span','＋'+hiddenLines,'summary-extra');extra.title=hiddenLines+' autres lignes dans le détail';row1.insertBefore(extra,row1.lastChild);}
  function renderLine(row,line){row.classList.add('line-senses-row');row.dataset.lineId=line.lineId;const logo=element('span',(line.mode==='bus'?'':icon(line.mode)+' ')+line.lineName,'line-badge compact-line mode-'+line.mode);logo.title=label(line.mode)+' '+line.lineName;logo.setAttribute('aria-label',logo.title);row.append(paintBadge(logo,line.lineId));
   const known=line.directions.filter(g=>g.gtfsDirectionId==='0'||g.gtfsDirectionId==='1'),unknown=line.directions.filter(g=>g.gtfsDirectionId===null);
   const slots=known.length?['0','1'].map(id=>known.find(g=>g.gtfsDirectionId===id)||null):[unknown[0]||null,null];
@@ -178,12 +182,26 @@ function render(){
 
   if(line.directions.length>2){const more=element('span','＋'+(line.directions.length-2),'sense-variants');more.title='Autres premiers arrêts dans le détail';row.append(more);}
  }
- if(visible[0])renderLine(row2,visible[0]);if(visible[1])renderLine(row3,visible[1]);else row3.append(element('span',walk,'summary-walk'),element('span',partial?'⚠ Partiel · ⌄ Détails':'⌄ Détails','summary-more'));
-
- summary.append(toggle,row1,row2,row3);const detail=element('div',undefined,'place-detail');detail.id=detailId;detail.hidden=!open;
+ summary.append(toggle,row1);
+ if(multi&&!open){
+  const badges=element('div',undefined,'multi-line-badges');badges.setAttribute('role','group');badges.setAttribute('aria-label','Lignes proposées à '+place.name);
+  for(const line of lines){
+   const action=element('button',(line.mode==='bus'?'':icon(line.mode)+' ')+line.lineName,'line-badge multi-line-trigger mode-'+line.mode);
+   action.type='button';action.dataset.placeId=String(place.id);action.dataset.lineId=line.lineId;action.title=label(line.mode)+' '+line.lineName;
+   action.setAttribute('aria-label',action.title+' : afficher en premier les départs à '+place.name);action.setAttribute('aria-controls',detailId);action.setAttribute('aria-expanded','false');
+   paintBadge(action,line.lineId);
+   action.onclick=event=>{event.stopPropagation();preferredLine.set(place.id,line.lineId);expanded.add(place.id);render();Array.from(document.querySelectorAll('.place-toggle')).find(b=>b.dataset.placeId===String(place.id))?.focus({preventScroll:true});};
+   badges.append(action);
+  }
+  summary.append(badges);
+ }else{
+  if(visible[0])renderLine(row2,visible[0]);if(visible[1])renderLine(row3,visible[1]);else row3.append(element('span',walk,'summary-walk'),element('span',partial?'⚠ Partiel · ⌄ Détails':'⌄ Détails','summary-more'));
+  summary.append(row2,row3);
+ }
+ const detail=element('div',undefined,'place-detail');detail.id=detailId;detail.hidden=!open;
  detail.append(element('p',Math.ceil(place.distance)+' m à vol d’oiseau · '+walk+(context.mode==='gps'?' de marche indicative':''),'muted'),list,element('small',(partial?'⚠ Certains horaires sont indisponibles · ':'')+(projected()?'60 min à partir de l’heure choisie':'60 prochaines minutes')+' · perturbations non connues'+(projectionNotice()?' · '+projectionNotice():'')));
  const walking=element('button','🚶 Y aller à pied','walk-button');walking.type='button';walking.onclick=()=>window.WenareWalkingUI?.open(place);detail.append(walking);const point=teleportCore.fromPlace(place);if(point){const jump=teleport.button('Explorer '+place.name,()=>teleport.explore(point));jump.dataset.nearbyTeleport=prefix+'-'+place.id;detail.append(jump);}
- summary.onclick=()=>{if(expanded.has(place.id))expanded.delete(place.id);else expanded.add(place.id);render();};
+ summary.onclick=()=>{preferredLine.delete(place.id);if(expanded.has(place.id))expanded.delete(place.id);else expanded.add(place.id);render();};
  card.append(summary,detail);$(target).append(card);
  }
  scheduleRealtime();
@@ -193,6 +211,10 @@ function render(){
  if(focusedTrip&&!document.querySelector('#tripCallsDialog[open]'))Array.from(document.querySelectorAll('button.trip-calls-trigger')).find(b=>b.dataset.placeId===focusedTrip.placeId&&b.dataset.lineId===focusedTrip.lineId&&b.dataset.direction===focusedTrip.direction)?.focus({preventScroll:true});
  if(focusedTeleport&&!document.querySelector('dialog[open]'))Array.from(document.querySelectorAll('[data-nearby-teleport]')).find(b=>b.dataset.nearbyTeleport===focusedTeleport)?.focus({preventScroll:true});
  if(focusedPlace)Array.from(document.querySelectorAll('.place-toggle')).find(b=>b.dataset.placeId===focusedPlace)?.focus({preventScroll:true});
+ if(focusedLine&&!document.querySelector('dialog[open]')){
+  const badge=Array.from(document.querySelectorAll('.multi-line-trigger')).find(b=>b.dataset.placeId===focusedLine.placeId&&b.dataset.lineId===focusedLine.lineId);
+  (badge||Array.from(document.querySelectorAll('.place-toggle')).find(b=>b.dataset.placeId===focusedLine.placeId))?.focus({preventScroll:true});
+ }
 }
 async function catalogues(mine){
  const outputs=await Promise.allSettled([
@@ -245,7 +267,7 @@ async function selectRadius(value){
 }
 document.querySelectorAll('[data-radius]').forEach(button=>button.onclick=()=>selectRadius(Number(button.dataset.radius)));
 window.addEventListener('wenare:teleportation',event=>{
- context=event.detail;candidates=[];expanded.clear();
+ context=event.detail;candidates=[];expanded.clear();preferredLine.clear();
  document.querySelector('.theoretical-label').textContent=projected()
   ?'🕒 Départs théoriques à partir de l’heure choisie · 60 min max'
   :'🕒 Terminus du prochain départ · attente (suivant) · 60 min max';
