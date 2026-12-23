@@ -93,9 +93,9 @@ if(require.main===module)(async()=>{
   page.setDefaultTimeout(10000);
   assert.equal(await page.getByRole('button',{name:'Bouger',exact:true}).getAttribute('aria-pressed'),'true');
   await page.locator('[data-radius="500"]').click();
-  await page.getByRole('button',{name:'Poissy',exact:true}).press('Enter');
+  await page.getByRole('heading',{name:'Poissy',exact:true}).waitFor();const poissyToggle=page.locator('.departure-place').filter({has:page.getByRole('heading',{name:'Poissy',exact:true})}).locator('.place-toggle');if(await poissyToggle.count()&&await poissyToggle.getAttribute('aria-expanded')==='false')await poissyToggle.press('Enter');
   await page.getByRole('button',{name:/RER A.*voir les arrêts/}).click();
-  assert.match(await page.locator('.trip-calls-stop').first().innerText(),/La Défense.*09:21/);
+  assert.match(await page.locator('.trip-calls-stop').first().innerText(),/La Défense\s+09:21/);
   await button(page,'#tripCallsDialog','Explorer Auber');
   assert.match(await page.locator('.teleport-dialog').innerText(),/Heure d’arrivée indisponible/);
   assert.equal(await page.locator('.teleport-dialog').getByRole('button',{name:/À l’arrivée/}).count(),0);
@@ -106,7 +106,7 @@ if(require.main===module)(async()=>{
   await page.waitForFunction(()=>document.activeElement.id==='nearbyOverview');
   assert.match(await page.locator('#wenareSituation').innerText(),/Il sera 09 h 20.*La Défense/);
   assert.equal(await page.evaluate(()=>WenareTeleportationUI.read().at),arrival);
-  await page.getByRole('button',{name:'La Défense',exact:true}).press('Enter');
+  await page.getByRole('heading',{name:'La Défense',exact:true}).waitFor();const defenseToggle=page.locator('.departure-place').filter({has:page.getByRole('heading',{name:'La Défense',exact:true})}).locator('.place-toggle');if(await defenseToggle.count()&&await defenseToggle.getAttribute('aria-expanded')==='false')await defenseToggle.press('Enter');
   const departure=await page.locator('.departure-times').first().innerText();
   assert.match(departure,/09:20/);
   assert.match(departure,/09:23/);
@@ -129,9 +129,9 @@ if(require.main===module)(async()=>{
   await page.locator('#habitualPlacesDialog').getByRole('button',{name:'Fermer',exact:true}).click();
   await page.locator('[data-domain="transport"]').click();
   await page.locator('#returnToPosition').click();
-  await page.getByRole('button',{name:'Poissy',exact:true}).waitFor();
+  await page.getByRole('heading',{name:'Poissy',exact:true}).waitFor();
   assert.equal(await page.evaluate(()=>window.gpsCalls),2);
-  await page.getByRole('button',{name:'Poissy',exact:true}).press('Enter');
+  if(await poissyToggle.count()&&await poissyToggle.getAttribute('aria-expanded')==='false')await poissyToggle.press('Enter');
   await button(page,'#nearbyCards','Explorer Poissy');
   await page.waitForFunction(()=>document.activeElement.id==='nearbyOverview');
   assert.match(await page.locator('#wenareSituation').innerText(),/Poissy/);
