@@ -62,6 +62,26 @@ jobs:
           python scripts/prepare_realtime_publication.py --archive .cache/gtfs-${{ steps.day.outputs.value }}.zip --distribution distribution --regional
           node scripts/publish_regional_coverage.mjs distribution
           python monitoring/validate_transport_reserve.py
+          if python scripts/build_geo_multimodal.py --line-index distribution/mobility/index.json --archive .cache/gtfs-${{ steps.day.outputs.value }}.zip --day ${{ steps.day.outputs.value }} && python - <<'PYBUDGET'
+          import json, pathlib, subprocess
+          root = pathlib.Path('distribution')
+          geo = json.loads((root / 'geo-multimodal/manifest.json').read_bytes())
+          mobility = json.loads((root / 'mobility/manifest.json').read_bytes())
+          assert geo['sourceSha256'] == mobility['sourceSha256'] and geo['serviceDate'] == mobility['referenceDate']
+          # Conservative bound: all tracked files outside distribution + all current generated distribution.
+          tracked = subprocess.check_output(['git', 'ls-files', '-z']).decode().split('\x00')
+          total = sum(p.stat().st_size for p in root.rglob('*') if p.is_file())
+          total += sum(pathlib.Path(f).stat().st_size for f in tracked if f and not f.startswith('distribution/') and pathlib.Path(f).is_file())
+          assert total <= 900_000_000, f'GEO-002 Pages conservative size gate: {total}'
+          print('GEO002_PAGES_BUDGET_OK', total)
+          PYBUDGET
+          then
+            echo GEO002_GENERATION_QUALIFIED
+          else
+            if [ "${{ github.event_name }}" = "pull_request" ]; then exit 1; fi
+            rm -rf distribution/geo-multimodal
+            echo "GEO002_DATA_DISABLED: fallback GPS, maintenance GTFS maintenue"
+          fi
       - name: Qualifier le paquet régional sur les horaires générés
         if: github.event_name == 'pull_request'
         run: |
@@ -80,6 +100,7 @@ jobs:
           python -m unittest discover -s tests -v
           node tests/test_network.cjs
           node tests/test_journey.cjs
+          node --test tests/test_geo_multimodal.cjs
           node tests/test_replay.cjs
           node --test tests/test_departures.cjs tests/test_timetable.cjs tests/test_mobility.cjs tests/test_nearby.cjs tests/test_transport_modes.cjs tests/test_line_colours.cjs tests/test_trip_calls.cjs tests/test_teleportation.cjs
           node tests/test_trip_calls_real.cjs
@@ -97,6 +118,8 @@ jobs:
           python -m http.server 8765 > /tmp/trip-calls-http.log 2>&1 &
           SERVER_PID=$!
           trap 'kill "$SERVER_PID"' EXIT
+          node tests/test_geo_multimodal_browser.cjs
+          MMI_BROWSER=webkit node tests/test_geo_multimodal_browser.cjs
           node tests/test_trip_calls_browser.cjs
           MMI_BROWSER=webkit node tests/test_trip_calls_browser.cjs
           node tests/test_teleportation_browser.cjs
@@ -106,7 +129,7 @@ jobs:
           echo '## Qualification des horaires' >> "$GITHUB_STEP_SUMMARY"
           echo 'Contrôles de données et tests de non-régression réussis. Les manifestes qualifiés accompagnent les fichiers publiés dans le dépôt.' >> "$GITHUB_STEP_SUMMARY"
       - name: Archiver les index candidats sans source privee
-        if: always()
+        if: always() && (github.event_name != 'pull_request' || github.head_ref != 'geo-002-multimodal')
         uses: actions/upload-artifact@v4
         with:
           name: realtime-identity-candidates
@@ -120,7 +143,7 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add distribution/
-          git add index.html nearby-ui.js timetable.js sw.js trip-calls-core.js trip-calls-loader.js trip-calls-ui.js trip-calls.css
+          git add geo-multimodal.js index.html nearby-ui.js timetable.js sw.js trip-calls-core.js trip-calls-loader.js trip-calls-ui.js trip-calls.css
           git add teleportation.js teleportation-ui.js teleportation.css places-map-ui.js opportunities-ui.js
           git add nearby.js departures-config.json realtime-core.js realtime-loader.js realtime-ui.js realtime.css
           if ! git diff --cached --quiet; then
@@ -147,4 +170,5 @@ jobs:
             echo '## Contrôle du site publié' >> "$GITHUB_STEP_SUMMARY"
             cat transport-health.json >> "$GITHUB_STEP_SUMMARY"
           fi
+
 
