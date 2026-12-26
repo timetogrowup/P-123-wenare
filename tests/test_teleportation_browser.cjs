@@ -23,7 +23,7 @@ const data={
  patterns:[]
 };
 
-async function fixture(context,denyGPS=false,overrides={},manualGPS=false){
+async function fixture(context,denyGPS=false,overrides={},manualGPS=false,keepOpening=false){
  const page=await context.newPage(),errors=[];
  page.on('pageerror',error=>errors.push(error.message));
  await page.clock.install({time:now});
@@ -76,6 +76,7 @@ async function fixture(context,denyGPS=false,overrides={},manualGPS=false){
   return route.fulfill({contentType:'application/javascript',body:fs.readFileSync(script,'utf8')+'\n'+patches[script]});
  });
  await page.goto(base);
+ if(!keepOpening)await page.evaluate(()=>document.querySelector('.wenare-opening-skip')?.click());
  return {page,errors};
 }
 

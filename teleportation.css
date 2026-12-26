@@ -43,24 +43,45 @@
 #wenareHeader .wenare-situation-copy { min-width: 0; flex: 1; overflow-wrap: anywhere; }
 #wenareHeader #wenareSituation, #wenareHeader #wenareQuestion { font-size: .9rem; line-height: 1.35; }
 #wenareProjectionStatus { margin-top: 6px; font-weight: 750; color: inherit; }
-#wenareHeader[data-teleportation="true"] :is(#wenareLogoSignal .wenare-mark, #wenareNameSignal) {
- animation: wenare-teleport-shake 480ms linear infinite;
- will-change: transform;
-}
-#wenareHeader[data-document-hidden="true"] :is(#wenareLogoSignal .wenare-mark, #wenareNameSignal) { animation-play-state: paused; }
-@keyframes wenare-teleport-shake {
- 0%,100% { transform: translate(0,0) rotate(0); }
- 12.5% { transform: translate(-3px,1px) rotate(-1deg); }
- 25% { transform: translate(3px,-1px) rotate(1deg); }
- 37.5% { transform: translate(-2px,-1px) rotate(-1deg); }
- 50% { transform: translate(3px,1px) rotate(1deg); }
- 62.5% { transform: translate(-3px,0) rotate(-1deg); }
- 75% { transform: translate(2px,-1px) rotate(1deg); }
- 87.5% { transform: translate(-2px,1px) rotate(-1deg); }
+/* The brand has one invariant drawing; projection animates only its internal parts. */
+html body #wenareHeader .motion-logo { transform: none !important; filter: none !important; }
+html body #wenareHeader .wenare-mark { transform: none !important; filter: none !important; }
+html body #wenareHeader .wenare-mark .wenare-logo-pin { fill: #087f8c; stroke: #087f8c; stroke-width: 1; }
+html body #wenareHeader .wenare-mark .wenare-logo-person path { stroke: #fff; stroke-width: 5.6; stroke-linecap: round; stroke-linejoin: round; }
+html body #wenareHeader[data-teleportation="true"] .wenare-mark .wenare-logo-pin { stroke: #b6fff3; stroke-width: 2; }
+#wenareHeader[data-teleportation="true"] .wenare-logo-person { animation: wenare-logo-person 2.2s ease-in-out infinite; }
+#wenareHeader[data-teleportation="true"] .wenare-logo-ring { transform-origin: 100px 109px; animation: wenare-logo-ring 2.2s ease-in-out infinite; }
+#wenareHeader[data-teleportation="true"] .wenare-logo-wave { transform-origin: 100px 109px; animation: wenare-logo-wave 2.2s linear infinite; }
+#wenareHeader .wenare-logo-wave-1 { animation-delay: -.73s !important; }
+#wenareHeader .wenare-logo-wave-2 { animation-delay: -1.46s !important; }
+#wenareHeader[data-document-hidden="true"] :is(.wenare-logo-person,.wenare-logo-ring,.wenare-logo-wave) { animation-play-state: paused; }
+@keyframes wenare-logo-person { 0%,100% { transform: translateY(0); } 50% { transform: translateY(-3.3px); } }
+@keyframes wenare-logo-ring { 0%,100% { transform: scale(1); } 50% { transform: scale(1.09,.98); } }
+@keyframes wenare-logo-wave {
+ 0% { opacity:0; transform:translateY(0) scale(.8,.7); }
+ 15% { opacity:.9; transform:translateY(-3px) scale(1,1); }
+ 78% { opacity:.4; transform:translateY(-58px) scale(.71,.7); }
+ 100% { opacity:0; transform:translateY(-80px) scale(.45,.5); }
 }
 @media (prefers-reduced-motion: reduce) {
- #wenareHeader[data-teleportation] :is(#wenareLogoSignal .wenare-mark, #wenareNameSignal) { animation: none !important; will-change: auto; }
+ #wenareHeader :is(.wenare-logo-person,.wenare-logo-ring,.wenare-logo-wave) { animation:none !important; }
 }
+html body #wenareHeader.wenare-logo-docking .wenare-mark { visibility:hidden; }
+.wenare-opening {
+ position:fixed; inset:0; z-index:10000; display:grid; place-items:center;
+ padding:18px; background:#fff; overflow:hidden; touch-action:manipulation;
+}
+.wenare-opening-mark {
+ display:block; width:min(90vw,59vh,430px,max(48px,calc(72.46vh - 110px))); 
+ width:min(90vw,59dvh,430px,max(48px,calc(72.46dvh - 110px - env(safe-area-inset-bottom,0px))));
+ height:auto; max-height:86vh; transform-origin:0 0; overflow:visible; will-change:transform;
+}
+.wenare-opening-word { font-family:Arial,system-ui,sans-serif; }
+.wenare-opening-skip {
+ position:absolute; bottom:max(20px,env(safe-area-inset-bottom,0px)); left:50%; transform:translateX(-50%);
+ padding:8px 18px; min-height:44px; background:#fff; color:#133b50; border:1px solid #c9d8db; font-size:.875rem;
+}
+@media (prefers-reduced-motion: reduce) { .wenare-opening { display:none !important; } }
 @media (max-width: 360px) {
  #wenareHeader { gap: 8px; flex-wrap: wrap; }
  #wenareHeader .wenare-situation-copy { flex-basis: calc(100% - 60px); }
@@ -85,7 +106,7 @@ html body #wenareHeader {
 html body #wenareHeader::after { content: none; }
 html body #wenareHeader .wenare-situation-copy { display: contents; }
 html body #wenareHeader #wenareLogoSignal { grid-column: 1; grid-row: 1; width: 44px; height: 44px; }
-html body #wenareHeader .wenare-mark { width: 32px; height: 32px; }
+html body #wenareHeader .wenare-mark { width: 34px; height: 44px; }
 html body #wenareHeader h1 { grid-column: 2; grid-row: 1; margin: 0; min-width: 0; font-size: 1.25rem; line-height: 1.25; }
 html body #wenareHeader .wenare-header-actions {
  grid-column: 3; grid-row: 1; display: flex; gap: 4px; flex: none; min-width: 0;
@@ -118,8 +139,6 @@ html body #wenareHeader[data-teleportation="true"] :is(h1, p, small) {
 html body #wenareHeader[data-teleportation="true"] :is(.wenare-mark, #wenareProjectionStatus) {
  color: var(--wenare-header-accent); opacity: 1;
 }
-html body #wenareHeader[data-teleportation="true"] .wenare-mark path { stroke: var(--wenare-header-background); }
-html:is([data-wenare-style="jazz"], [data-wenare-style="swing"]) body #wenareHeader[data-teleportation="true"] .wenare-mark path { stroke: var(--wenare-header-accent); }
 html body #wenareHeader[data-teleportation="true"] .wenare-header-actions button {
  background: #1d2c48; color: var(--wenare-header-ink); border: 1px solid var(--wenare-header-accent);
 }

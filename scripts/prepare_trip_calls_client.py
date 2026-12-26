@@ -15,7 +15,11 @@ teleportation = {
     'places-map-ui.js', 'opportunities-ui.js',
 }
 realtime = {'nearby.js', 'departures-config.json', 'realtime-core.js', 'realtime-loader.js', 'realtime-ui.js', 'realtime.css'}
-contracts = {1: trip_client, 2: trip_client | teleportation, 3: trip_client | teleportation | realtime}
+brand = {'wenare-logo.js'}
+vayaora = {'manifest.webmanifest', 'CONFIDENTIALITE.md', 'map-themes.js'}
+contracts = {1: trip_client, 2: trip_client | teleportation, 3: trip_client | teleportation | realtime,
+             4: trip_client | teleportation | realtime | brand,
+             5: trip_client | teleportation | realtime | brand | vayaora}
 if set(manifest['files']) != contracts.get(manifest['version']):
     raise ValueError('A release must contain every file of its client contract')
 if not json.loads((root/'distribution/mobility/manifest.json').read_text()).get('tripCallsManifest'):
