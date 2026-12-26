@@ -356,7 +356,7 @@ async function start(silent=false,reuseFix=false,keepGPS=false){
  window.dispatchEvent(new Event('wenare:restart'));enabled=true;cancel(!silent);loading=false;catalogueBusy=false;
  if(document.hidden)return;
  controller=new AbortController();const mine=sequence,generation=gpsGeneration;catalogueBusy=true;
- if(!silent){say(context.mode==='exploration'?'Recherche des départs autour du point exploré…':'Wenare vous localise et prépare vos départs…');positionAge();}
+ if(!silent){say(context.mode==='exploration'?'Recherche des départs autour du point exploré…':'VAYAORA vous localise et prépare vos départs…');positionAge();}
  scheduleMinute();
  const catalogue=catalogues(mine);
  if(context.mode==='gps'){

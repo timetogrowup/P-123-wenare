@@ -10,8 +10,8 @@ test('materialization reveals character gradually and clears waves after complet
 });
 test('docking aligns the graphic coordinate origin and scale across viewport and letterbox sizes',()=>{
  for(const [a,b] of [
-  [{left:18,top:220,width:324,height:359.64},{left:20,top:4,width:34,height:44}],
-  [{left:420,top:190,width:430,height:477.3},{left:285,top:12,width:34,height:44}],
+  [{left:18,top:220,width:324,height:447.12},{left:20,top:4,width:34,height:44}],
+  [{left:420,top:190,width:430,height:593.4},{left:285,top:12,width:34,height:44}],
   [{left:275,top:52,width:195,height:236},{left:8,top:4,width:40,height:44}]
  ]){
   const pos=L.docking(a,b),src=L.geometry(a,L.LARGE),dst=L.geometry(b,L.SMALL);
@@ -28,11 +28,11 @@ test('static client references and service worker preserve version and SVG shape
  const index=fs.readFileSync('index.html','utf8'),sw=fs.readFileSync('sw.js','utf8'),css=fs.readFileSync('teleportation.css','utf8');
  assert.equal((index.match(/id="wenare-logo-pin-clip"/g)||[]).length,1);
  assert.match(index,/viewBox="29 0 142 184"/);
- assert.match(index,/wenare-logo\.js\?v=62/);
- assert.match(index,/teleportation\.css\?v=62/);
- assert.match(sw,/wenare-shell-v62/);
- assert.match(sw,/wenare-logo\.js\?v=62/);
- assert.match(sw,/teleportation\.css\?v=62/);
+ assert.match(index,/wenare-logo\.js\?v=63/);
+ assert.match(index,/teleportation\.css\?v=63/);
+ assert.match(sw,/wenare-shell-v63/);
+ assert.match(sw,/wenare-logo\.js\?v=63/);
+ assert.match(sw,/teleportation\.css\?v=63/);
  assert.doesNotMatch(css,/wenare-teleport-shake/);
  assert.match(css,/prefers-reduced-motion: reduce/);
  assert.match(css,/data-document-hidden="true"/);
@@ -47,7 +47,7 @@ function mock(reduced=false,hidden=false){
  const header=el('header'),small=el('small'),large=el('large'),parts={clipPath:el('clip'),'.wenare-logo-inside':el('inside'),defs:el('defs'),'.wenare-logo-person':el('person'),'.wenare-logo-body':el('body'),'.wenare-logo-ring':el('ring')};
  const waves=[el('w0'),el('w1'),el('w2')];
  header.querySelector=()=>small;small.cloneNode=()=>large;large.querySelector=k=>parts[k];large.querySelectorAll=()=>waves;
- large.getBoundingClientRect=()=>({left:18,top:220,width:324,height:359.64});
+ large.getBoundingClientRect=()=>({left:18,top:220,width:324,height:447.12});
  const body=el('docbody'),doc=el('doc'),media=el('media'),win=el('window');media.matches=reduced;doc.hidden=hidden;doc.body=body;doc.getElementById=k=>k==='wenareHeader'?header:null;doc.createElement=k=>el(k);doc.createElementNS=(_ns,k)=>el(k);
  Object.assign(win,{document:doc,matchMedia:()=>media,requestAnimationFrame:f=>{frames.set(++id,f);return id;},cancelAnimationFrame:i=>frames.delete(i),setTimeout:(f,ms)=>{timers.set(++id,{f,at:now+ms});return id;},clearTimeout:i=>timers.delete(i)});
  function step(ms=1000/60){now+=ms;const q=[...frames];frames.clear();for(const [,f]of q)f(now);for(const [i,t]of [...timers])if(t.at<=now){timers.delete(i);t.f();}}
@@ -56,10 +56,16 @@ function mock(reduced=false,hidden=false){
 test('controller starts once, runs through both phases, clears all listeners and preserves header',()=>{
  const m=mock();assert.equal(L.start(m.win),true);assert.equal(L.start(m.win),false);
  const overlay=m.body.children[0];assert.equal(overlay.dataset.phase,'materialization');
- for(let i=0;i<256;i++)m.step();
+ const word=m.large.children.find(e=>e.attrs.class==='wenare-opening-word');
+ assert.deepEqual(word.children.map(e=>e.textContent),['VAYAORA','IN','PARIS']);
+ assert.deepEqual(word.children.map(e=>e.attrs.y),['211','235','260']);
+ assert.equal(word.attrs.opacity,'0');
+ for(let i=0;i<300&&overlay.dataset.phase!=='docking';i++)m.step();
  assert.equal(overlay.dataset.phase,'docking');assert.equal(m.header.classList.s.has('wenare-logo-docking'),true);
+ assert.equal(word.attrs.opacity,'1');
  for(let i=0;i<80;i++)m.step();
  assert.equal(overlay.removed,true);assert.equal(m.header.classList.s.has('wenare-logo-docking'),false);
+ assert.equal(word.attrs.opacity,'0');
  assert.equal(m.frames.size,0);assert.equal(m.timers.size,0);assert.equal(m.listeners.size,0);
  assert.equal(m.header.dataset.teleportation,undefined);
 });
@@ -78,4 +84,22 @@ test('skip, reduced motion change, page hide, resize during docking, and safety 
   assert.equal(overlay.removed,true,event);assert.equal(m.frames.size,0,event);assert.equal(m.listeners.size,0,event);
   assert.equal(m.header.classList.s.has('wenare-logo-docking'),false,event);
  }
+});
+
+test('VAYAORA is the displayed brand without renaming technical identifiers or PWA identity',()=>{
+ const index=fs.readFileSync('index.html','utf8'),manifest=JSON.parse(fs.readFileSync('manifest.webmanifest','utf8'));
+ assert.match(index,/<title>VAYAORA<\/title>/);
+ assert.match(index,/id="wenareNameSignal">VAYAORA</);
+ assert.equal(manifest.name,'VAYAORA');assert.equal(manifest.short_name,'VAYAORA');
+ assert.equal(manifest.start_url,'./');assert.equal(manifest.scope,'./');assert.equal(manifest.id,undefined);
+ assert.equal(manifest.icons[0].src,'icon.svg');
+ assert.deepEqual(L.SIGNATURE.map(l=>l.label),['VAYAORA','IN','PARIS']);
+ assert.equal(L.EDITION,'PARIS');assert.equal(L.LARGE.h,276);
+ assert.ok(L.SIGNATURE[0].size>L.SIGNATURE[2].size&&L.SIGNATURE[2].size>L.SIGNATURE[1].size);
+ assert.match(fs.readFileSync('nearby-ui.js','utf8'),/VAYAORA vous localise/);
+ assert.match(fs.readFileSync('realtime-ui.js','utf8'),/VAYAORA affiche/);
+ assert.match(fs.readFileSync('map-themes.js','utf8'),/VAYAORA · /);
+ assert.match(fs.readFileSync('themes.js','utf8'),/wenare-theme/);
+ assert.match(fs.readFileSync('sw.js','utf8'),/wenare-shell-/);
+ assert.match(fs.readFileSync('CONFIDENTIALITE.md','utf8'),/Confidentialité — VAYAORA/);
 });

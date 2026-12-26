@@ -9,6 +9,6 @@ if(l.type==='fill'){let color=null;if(f==='fond_opaque'||f==='ocs_nature_sol_sur
 if(l.type==='line'){if(f.startsWith('hydro'))l.paint['line-color']=p.water;else if(f.startsWith('routier')){l.paint['line-color']=id.includes('exterieur')||id.includes('extérieur')?p.roadEdge:id.includes('autorout')||id.includes('nationale')?p.major:p.road;delete l.paint['line-pattern'];if(l.paint['line-width']!==undefined)l.paint['line-width']=scale(l.paint['line-width'],roadWidth);}else if(f==='bati_lin')l.paint['line-color']=p.building;else if(f.startsWith('ferre'))l.paint['line-color']=p.rail;}
 if(l.type==='symbol'&&l.layout['text-field']){l.paint['text-color']=p.text;l.paint['text-halo-color']=p.halo;if(l.layout['text-size']!==undefined)l.layout['text-size']=scale(l.layout['text-size'],labelSize);if(settings.labels===false)l.layout.visibility='none';}
 if(settings.buildings===false&&isBuilding(l))l.layout.visibility='none';
-}copy.name='WENARE · '+p.name;return copy;}
+}copy.name='VAYAORA · '+p.name;return copy;}
 return {THEMES,scale,isBuilding,style};
 });

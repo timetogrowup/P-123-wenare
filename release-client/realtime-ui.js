@@ -40,7 +40,7 @@ function draw(){
  });
  const official=hour(view.theory.scheduledTimeUtc);
  const vehicle=({bus:'le bus',metro:'le métro',tram:'le tram',rer:'le RER',train:'le train'})[data.mode]||'le passage';
- find('.why').textContent=view.real?'Wenare affiche '+value(view)+' en rouge : '+vehicle+' est estimé à '+estimatedHour(view.realtime.expectedTimeUtc)+', selon une information reçue il y a '+age(view,reference)+' secondes. L’heure officielle est '+official+'.':'Wenare affiche '+value(view)+' en noir d’après l’horaire officiel de '+official+'. '+(projected?'La consultation porte sur l’heure choisie.':view.expired?'La dernière estimation a dépassé le seuil de fraîcheur de deux minutes.':'Aucune estimation fiable n’est disponible pour ce passage.');
+ find('.why').textContent=view.real?'VAYAORA affiche '+value(view)+' en rouge : '+vehicle+' est estimé à '+estimatedHour(view.realtime.expectedTimeUtc)+', selon une information reçue il y a '+age(view,reference)+' secondes. L’heure officielle est '+official+'.':'VAYAORA affiche '+value(view)+' en noir d’après l’horaire officiel de '+official+'. '+(projected?'La consultation porte sur l’heure choisie.':view.expired?'La dernière estimation a dépassé le seuil de fraîcheur de deux minutes.':'Aucune estimation fiable n’est disponible pour ce passage.');
  return true;
 }
 function update(node,view){

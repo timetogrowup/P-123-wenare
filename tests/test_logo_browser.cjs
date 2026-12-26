@@ -13,9 +13,22 @@ async function testOpening(browser,viewport){
     if(overlay){
      const large=overlay.querySelector('.wenare-opening-mark'),small=document.querySelector('#wenareLogoSignal .wenare-mark');
      const a=large.getScreenCTM(),b=small.getScreenCTM();
+     const signature=large.querySelector('.wenare-opening-word');
+     const lines=[...signature.querySelectorAll('text')];
+     const opacity=Number(signature.getAttribute('opacity'));
+     let layout=null;
+     if(overlay.dataset.phase==='materialization'&&opacity>.98){
+      const skip=overlay.querySelector('.wenare-opening-skip').getBoundingClientRect();
+      const bounds=lines.map(t=>t.getBoundingClientRect());
+      const pin=large.querySelector('.wenare-logo-body').getBoundingClientRect();
+      layout={labels:lines.map(t=>t.textContent),fonts:lines.map(t=>Number(t.getAttribute('font-size'))),
+       fits:bounds.every(b=>b.left>=-1&&b.right<=innerWidth+1&&b.top>=-1&&b.bottom<=innerHeight+1&&b.bottom<=skip.top-2),
+       separate:pin.bottom<=bounds[0].top&&bounds.every((b,i)=>!i||bounds[i-1].bottom<=b.top),
+       centers:bounds.map(b=>b.x+b.width/2)};
+     }
      if(a&&b)logoFrames.push({phase:overlay.dataset.phase,scale:a.a,dx:a.e-b.e,dy:a.f-b.f,ratio:a.a/b.a,
        person:Number(large.querySelector('.wenare-logo-person').getAttribute('opacity')),
-       reveal:Number(large.querySelector('#wenare-opening-reveal rect').getAttribute('y'))});
+       reveal:Number(large.querySelector('#wenare-opening-reveal rect').getAttribute('y')),opacity,layout});
     }
     if(!document.querySelector('#wenareHeader')||overlay||!document.querySelector('#wenareHeader').dataset.logoOpened)requestAnimationFrame(measure);
    }
@@ -29,6 +42,18 @@ async function testOpening(browser,viewport){
   assert.ok(opening.some(f=>f.person>0&&f.person<1),'progressive person opacity');
   assert.ok(opening.some(f=>f.reveal>0&&f.reveal<116),'progressive reveal');
   assert.ok(docking.length>10,'docking frames '+docking.length);
+  const layouts=opening.filter(f=>f.layout).map(f=>f.layout);
+  assert.ok(layouts.length>0,'complete signature visible before docking');
+  for(const a of layouts){
+   assert.deepEqual(a.labels,['VAYAORA','IN','PARIS']);
+   assert.ok(a.fonts[0]>a.fonts[2]&&a.fonts[2]>a.fonts[1]);
+   assert.ok(a.fits&&a.separate,JSON.stringify(a));
+   assert.ok(Math.max(...a.centers)-Math.min(...a.centers)<3,JSON.stringify(a));
+  }
+  assert.ok(docking.some(f=>f.opacity>0&&f.opacity<1),'signature fades together');
+  assert.ok(docking.at(-1).opacity<.01);
+  assert.equal(await page.title(),'VAYAORA');
+  assert.equal(await page.locator('#wenareNameSignal').innerText(),'VAYAORA');
   const first=docking[0],last=docking.at(-1);
   assert.ok(first.ratio>2);
   assert.ok(Math.abs(last.dx)<2&&Math.abs(last.dy)<2&&Math.abs(last.ratio-1)<.05,JSON.stringify(last));
@@ -62,6 +87,6 @@ async function testOpening(browser,viewport){
     assert.deepEqual(errors,[]);
    }finally{await context.close();}
   }
-  console.log(browserName+' LOGO_BROWSER_OK: continuous materialization/docking, 3 viewports, stationary/animated mark, reduced motion, skip, hidden, pagehide and no replay.');
+  console.log(browserName+' LOGO_BROWSER_OK: continuous materialization/docking, 3 viewports, VAYAORA/IN/PARIS signature and branding, stationary/animated mark, reduced motion, skip, hidden, pagehide and no replay.');
  }finally{await browser.close();}
 })().catch(error=>{console.error(error);process.exitCode=1;});
