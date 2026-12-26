@@ -27,6 +27,10 @@ const {chromium,webkit}=require('playwright'),fs=require('node:fs'),assert=requi
  // Settle progressive loading before interacting; then advance timers explicitly below.
  // The fixture remains at the same late-service instant and keeps both-sense assertions.
  await page.waitForFunction(()=>document.querySelector('#nearbyOverviewStatus').textContent.startsWith('🕒 60 prochaines minutes'));
+ // Complete or skip the opening before freezing the simulated timetable clock.
+ // The natural intro and the actual skip control are qualified in test_logo_browser.cjs.
+ await page.evaluate(()=>document.querySelector('.wenare-opening-skip')?.click());
+ await page.locator('#wenareOpening').waitFor({state:'hidden',timeout:10000});
  const pausedAt=await page.evaluate(()=>Date.now())+1000;await page.clock.pauseAt(pausedAt);
  const place=page.locator('.departure-place').filter({has:page.getByRole('heading',{name:'Reine Blanche',exact:true})});
  assert.equal(await place.locator('.place-toggle').count(),0,'Reine Blanche mono must expose both directions directly');
