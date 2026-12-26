@@ -7,6 +7,9 @@
   vertical-align: middle;
 }
 .teleport-button svg { width: 34px; height: 34px; }
+/* Exact shared VAYAORA identity, independent of decorative theme logo transforms. */
+.vayaora-command-mark { display: block; flex-shrink: 0; }
+.vayaora-command-mark .wenare-logo-pin { fill: #087f8c; stroke: #fff; stroke-width: 1.5; }
 .teleport-banner {
   border: 1px solid var(--wenare-accent, #1659aa);
   border-radius: 12px;

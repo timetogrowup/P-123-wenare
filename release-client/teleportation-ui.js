@@ -37,7 +37,7 @@
  document.addEventListener('visibilitychange',()=>renderHeader());window.addEventListener('pageshow',()=>renderHeader());
  function notify(text){const e=$('wenareCommandFeedback');e.textContent=text;e.hidden=!text;}
  function syncReturn(){returnButton.setAttribute('aria-disabled',String(returnPending));returnButton.setAttribute('aria-busy',String(returnPending));}
- const glyph='<svg viewBox="0 0 80 88" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><ellipse cx="40" cy="75" rx="29" ry="9"/><circle cx="40" cy="25" r="7"/><path d="M40 38v18m-12-9 12-9 12 9M40 55l-9 13m9-13 9 13M20 29v27m40-27v27" /></svg>';
+ const glyph="<svg class=\"vayaora-command-mark\" viewBox=\"29 0 142 184\" aria-hidden=\"true\"><path class=\"wenare-logo-pin\" d=\"M100 180 C78 151 37 110 37 72 A63 63 0 1 1 163 72 C163 110 122 151 100 180Z\" fill=\"#087F8C\" stroke=\"#087F8C\" stroke-width=\"1\" /><ellipse cx=\"100\" cy=\"109\" rx=\"35\" ry=\"9\" stroke=\"#fff\" stroke-width=\"5.4\" fill=\"none\" /><g transform=\"translate(0 -4)\" fill=\"none\" stroke=\"#fff\" stroke-width=\"5.6\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M100 73l-13 18M100 73l13 18M100 48v25M83 61l17-13 17 13\" /><circle cx=\"100\" cy=\"33\" r=\"10\" /></g></svg>";
  function button(label,action,{dialog=false,disabled=false}={}){
   const b=create('button',null,'teleport-button');b.type='button';b.title=label;b.setAttribute('aria-label',label);
   b.innerHTML=glyph;b.onclick=action;b.disabled=disabled;if(dialog)b.setAttribute('aria-haspopup','dialog');return b;
