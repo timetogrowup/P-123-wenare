@@ -29,10 +29,10 @@ test('static client references and service worker preserve version and SVG shape
  assert.equal((index.match(/id="wenare-logo-pin-clip"/g)||[]).length,1);
  assert.match(index,/viewBox="29 0 142 184"/);
  assert.match(index,/wenare-logo\.js\?v=63/);
- assert.match(index,/teleportation\.css\?v=63/);
- assert.match(sw,/wenare-shell-v63/);
+ assert.match(index,/teleportation\.css\?v=64/);
+ assert.match(sw,/wenare-shell-v64/);
  assert.match(sw,/wenare-logo\.js\?v=63/);
- assert.match(sw,/teleportation\.css\?v=63/);
+ assert.match(sw,/teleportation\.css\?v=64/);
  assert.doesNotMatch(css,/wenare-teleport-shake/);
  assert.match(css,/prefers-reduced-motion: reduce/);
  assert.match(css,/data-document-hidden="true"/);
@@ -92,7 +92,8 @@ test('VAYAORA is the displayed brand without renaming technical identifiers or P
  assert.match(index,/id="wenareNameSignal">VAYAORA</);
  assert.equal(manifest.name,'VAYAORA');assert.equal(manifest.short_name,'VAYAORA');
  assert.equal(manifest.start_url,'./');assert.equal(manifest.scope,'./');assert.equal(manifest.id,undefined);
- assert.equal(manifest.icons[0].src,'icon.svg');
+ assert.ok(manifest.icons.some(i=>i.src==='icon.svg'));
+ assert.equal(manifest.display,'standalone');
  assert.deepEqual(L.SIGNATURE.map(l=>l.label),['VAYAORA','IN','PARIS']);
  assert.equal(L.EDITION,'PARIS');assert.equal(L.LARGE.h,276);
  assert.ok(L.SIGNATURE[0].size>L.SIGNATURE[2].size&&L.SIGNATURE[2].size>L.SIGNATURE[1].size);
