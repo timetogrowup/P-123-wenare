@@ -3,13 +3,13 @@ const fs=require('node:fs');
 const {chromium,webkit}=require('playwright');
 const {fixture,now,defense,auber,origin}=require('./test_teleportation_browser.cjs');
 const browserName=process.env.MMI_BROWSER||'chromium';
-const targets=['#wenareLogoSignal .wenare-mark','#wenareNameSignal'];
+const targets=[['#wenareLogoSignal .wenare-logo-person','wenare-logo-person'],['#wenareLogoSignal .wenare-logo-ring','wenare-logo-ring'],['#wenareLogoSignal .wenare-logo-wave-0','wenare-logo-wave']];
 
 async function assertMotion(page,active){
- for(const selector of targets){
+ for(const [selector,animation] of targets){
   const node=page.locator(selector);
   const style=await node.evaluate(el=>({name:getComputedStyle(el).animationName,state:getComputedStyle(el).animationPlayState}));
-  assert.equal(style.name,active?'wenare-teleport-shake':'none',selector);
+  assert.equal(style.name,active?animation:'none',selector);
   if(active){
    assert.equal(style.state,'running');
    const values=new Set();
@@ -20,6 +20,7 @@ async function assertMotion(page,active){
    assert.ok(values.size>1,selector+' actually moves');
   }
  }
+ for(const selector of ['#wenareLogoSignal .wenare-mark','#wenareNameSignal'])assert.equal(await page.locator(selector).evaluate(el=>getComputedStyle(el).animationName),'none',selector+' stable');
 }
 
 (async()=>{
@@ -45,7 +46,7 @@ async function assertMotion(page,active){
   await page.locator('[data-domain="food"]').count().then(async n=>{if(n)await page.locator('[data-domain="food"]').click();});
   for(const theme of ['pop','funk','reggae','rock','jazz','electro','bossa','soul','folk','lofi','ambient','swing']){
    await page.evaluate(theme=>WenareThemes.select(theme),theme);
-   assert.equal(await page.locator('#wenareLogoSignal .wenare-mark').evaluate(e=>getComputedStyle(e).animationPlayState),'running');
+   assert.equal(await page.locator('#wenareLogoSignal .wenare-logo-person').evaluate(e=>getComputedStyle(e).animationPlayState),'running');
   }
   await assertMotion(page,true);
 
@@ -53,7 +54,7 @@ async function assertMotion(page,active){
   await page.locator('#wenareProjectionStatus').waitFor({state:'visible'});
   await page.emulateMedia({reducedMotion:'no-preference'});await assertMotion(page,true);
   await page.evaluate(()=>{Object.defineProperty(document,'hidden',{configurable:true,get:()=>true});document.dispatchEvent(new Event('visibilitychange'));});
-  assert.equal(await page.locator('#wenareLogoSignal .wenare-mark').evaluate(e=>getComputedStyle(e).animationPlayState),'paused');
+  assert.equal(await page.locator('#wenareLogoSignal .wenare-logo-person').evaluate(e=>getComputedStyle(e).animationPlayState),'paused');
   await page.evaluate(()=>{delete document.hidden;document.dispatchEvent(new Event('visibilitychange'));});
   await assertMotion(page,true);
 
@@ -111,6 +112,6 @@ async function assertMotion(page,active){
   await assertMotion(manual.page,false);
   await manual.page.locator('#wenareProjectionStatus').waitFor({state:'visible'});
   assert.deepEqual(manual.errors,[]);await reduced.close();
-  console.log(browserName+' BANDEAU_BROWSER_OK: measured movement of logo and name, 90s persistence, stable text, 12 themes, GPS pending/failure/race/success, dates, reduced motion, 320/360/390px, escaped label');
+  console.log(browserName+' BANDEAU_BROWSER_OK: measured internal movement of logo; name and outer mark stable, 90s persistence, stable text, 12 themes, GPS pending/failure/race/success, dates, reduced motion, 320/360/390px, escaped label');
  }finally{await browser.close();}
 })().catch(error=>{console.error(error);process.exitCode=1;});
