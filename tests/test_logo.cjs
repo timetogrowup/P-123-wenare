@@ -31,7 +31,7 @@ test('static client references and service worker preserve version and SVG shape
  assert.match(index,/viewBox="29 0 142 184"/);
  assert.match(index,/wenare-logo\.js\?v=65/);
  assert.match(index,/teleportation\.css\?v=64/);
- assert.match(sw,/wenare-shell-v65-/);
+ assert.match(sw,/wenare-shell-v66-/);
  assert.match(sw,/wenare-logo\.js\?v=65/);
  assert.match(sw,/teleportation\.css\?v=64/);
  assert.doesNotMatch(css,/wenare-teleport-shake/);
@@ -94,7 +94,7 @@ test('configured name is the displayed brand without renaming technical identifi
  assert.match(index,/#wenareNameSignal\s*\{\s*text-transform:\s*none;/);
  assert.equal(manifest.name,brand.appName);assert.equal(manifest.short_name,brand.appName);
  assert.equal(manifest.start_url,'./');assert.equal(manifest.scope,'./');assert.equal(manifest.id,undefined);
- assert.ok(manifest.icons.some(i=>i.src==='icon.svg'));
+ assert.ok(manifest.icons.some(i=>i.src==='icon.svg?v=66'));
  assert.equal(manifest.display,'standalone');
  assert.deepEqual(L.SIGNATURE.map(l=>l.label),[brand.editionCity,'by',brand.appName]);
  assert.equal(L.EDITION,brand.editionCity);assert.equal(L.LARGE.h,276);

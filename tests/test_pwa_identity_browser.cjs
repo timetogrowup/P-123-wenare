@@ -4,7 +4,7 @@ const {chromium,webkit}=require('playwright');
 const http=require('node:http');
 const {fixture}=require('./test_teleportation_browser.cjs');
 const name=process.env.MMI_BROWSER||'chromium',base=process.env.MMI_BASE_URL||'http://127.0.0.1:8765/';
-const brand=require('../brand-config.js'),shell='wenare-shell-v65-'+brand.revision;
+const brand=require('../brand-config.js'),shell='wenare-shell-v66-'+brand.revision;
 const preference='electro',favorite=JSON.stringify([{id:'qa-v63',lat:48.892,lon:2.238,label:'Mon lieu',labelKind:'named'}]);
 // WebKit's emulated offline reload failed twice with an internal navigation
 // error even while the worker was activated. Test actual origin unavailability
@@ -39,25 +39,26 @@ async function migration(browser){
   // Real HTTP seed document from the candidate repository. Test both a synthetic
   // response and a real network response, before any service worker is registered.
   const seedURL=new URL('tests/pwa_identity_seed.html',base).href;
+  const oldShell='wenare-shell-v65-'+brand.revision;
   const oldURL=new URL('old-shell-probe',base).href,metierURL=new URL('qa-metier-probe',base).href;
   const networkURL=new URL('tests/pwa_identity_seed.html?qa=network',base).href;
   await page.goto(seedURL);
-  const witness=async()=>await page.evaluate(async({oldURL,metierURL,networkURL})=>{
+  const witness=async()=>await page.evaluate(async({oldURL,metierURL,networkURL,oldShell})=>{
    const keys=await caches.keys();
-   const old=keys.includes('wenare-shell-v64')?await caches.open('wenare-shell-v64'):null;
+   const old=keys.includes(oldShell);
    const metier=keys.includes('wenare-qa-metier')?await caches.open('wenare-qa-metier'):null;
-   return {caches:keys,old:await (await old?.match(oldURL))?.text(),synthetic:await (await metier?.match(metierURL))?.text(),network:await (await metier?.match(networkURL))?.text(),metierKeys:metier?(await metier.keys()).map(r=>r.url):[]};
-  },{oldURL,metierURL,networkURL});
-  await page.evaluate(async({preference,favorite,oldURL,metierURL,networkURL})=>{
+   return {caches:keys,old:old?await (await caches.match(oldURL,{cacheName:oldShell}))?.text():undefined,synthetic:await (await metier?.match(metierURL))?.text(),network:await (await metier?.match(networkURL))?.text(),metierKeys:metier?(await metier.keys()).map(r=>r.url):[]};
+  },{oldURL,metierURL,networkURL,oldShell});
+  await page.evaluate(async({preference,favorite,oldURL,metierURL,networkURL,oldShell})=>{
    localStorage.setItem('wenare-theme',preference);
    localStorage.setItem('wenare-teleportation-favorites-v1',favorite);
    localStorage.setItem('qa-other-preference','intact');
-   const old=await caches.open('wenare-shell-v64'),metier=await caches.open('wenare-qa-metier');
+   const old=await caches.open(oldShell),metier=await caches.open('wenare-qa-metier');
    await old.put(oldURL,new Response('old-client'));
    await metier.put(metierURL,new Response('data'));
    await metier.add(networkURL);
    await new Promise((resolve,reject)=>{const r=indexedDB.open('wenare-timetable-v1',1);r.onupgradeneeded=()=>r.result.createObjectStore('lines');r.onerror=()=>reject(r.error);r.onsuccess=()=>{const db=r.result,tx=db.transaction('lines','readwrite');tx.objectStore('lines').put({value:'prior-data'},'qa-v63');tx.oncomplete=()=>{db.close();resolve();};tx.onerror=()=>reject(tx.error);};});
-  },{preference,favorite,oldURL,metierURL,networkURL});
+  },{preference,favorite,oldURL,metierURL,networkURL,oldShell});
   const seeded=await witness();
   console.log(name+' PWA_WITNESS_BEFORE '+JSON.stringify(seeded));
   assert.equal(seeded.old,'old-client');assert.equal(seeded.synthetic,'data');assert.match(seeded.network,/QA v63 seed/);
@@ -69,13 +70,13 @@ async function migration(browser){
   await page.addInitScript(()=>{navigator.geolocation.getCurrentPosition=(_ok,err)=>err({code:1});});
   await page.goto(base,{waitUntil:'domcontentloaded'});
   await page.waitForFunction(name=>document.querySelector('#wenareNameSignal')?.textContent===name,brand.appName);
-  await page.waitForFunction(async(shell)=>{
+  await page.waitForFunction(async({shell,oldShell})=>{
    const r=await navigator.serviceWorker.getRegistration();
    const controller=navigator.serviceWorker.controller;
    if(!controller||controller.state!=='activated'||controller.scriptURL!==r?.active?.scriptURL||r.active.state!=='activated')return false;
    const keys=await caches.keys();
-   return keys.includes(shell)&&!keys.includes('wenare-shell-v64');
-  },shell,{timeout:45000});
+   return keys.includes(shell)&&!keys.includes(oldShell);
+  },{shell,oldShell},{timeout:45000});
   console.log(name+' PWA_WITNESS_AFTER_SW '+JSON.stringify(await witness()));
   const checks=await page.evaluate(async({metierURL,networkURL,shellName,revision})=>{
    const r=await navigator.serviceWorker.ready;
@@ -94,8 +95,8 @@ async function migration(browser){
   assert.equal(checks.theme,preference);assert.equal(checks.storedTheme,preference);
   assert.equal(checks.favorite,favorite);assert.equal(checks.other,'intact');
   assert.equal(checks.cacheData,'data',JSON.stringify({caches:checks.caches,metierKeys:checks.metierKeys,metierURL}));assert.match(checks.networkData,/QA v63 seed/);assert.deepEqual(checks.metierKeys,[metierURL,networkURL]);assert.deepEqual(checks.row,{value:'prior-data'});
-  assert.ok(!checks.caches.includes('wenare-shell-v64'));assert.ok(checks.assets.every(Boolean));
-  assert.deepEqual(checks.dimensions,[['vayaora-icon-192.png',192,192],['vayaora-icon-512.png',512,512],['vayaora-icon-maskable-512.png',512,512]]);
+  assert.ok(!checks.caches.includes(oldShell));assert.ok(checks.assets.every(Boolean));
+  assert.deepEqual(checks.dimensions,[['vayaora-icon-192.png?v=66',192,192],['vayaora-icon-512.png?v=66',512,512],['vayaora-icon-maskable-512.png?v=66',512,512]]);
   if(name==='chromium'){
    const cdp=await ctx.newCDPSession(page);
    const report=await cdp.send('Page.getInstallabilityErrors');
@@ -145,6 +146,22 @@ async function commands(browser){
   assert.equal(testResult.label,'Explorer QA');assert.equal(testResult.hidden,'true');
   assert.ok(testResult.identical&&testResult.shape&&testResult.person);
   assert.equal(testResult.ring,'9');assert.equal(testResult.ids,0);assert.deepEqual(errors,[]);
+  await page.locator('#openSettings').click();
+  assert.ok(await page.locator('#wenareInstallSettings').isVisible());
+  assert.match(await page.locator('#wenareInstallHelp').innerText(),/Chrome/);
+  assert.ok(!(await page.locator('#wenareInstallButton').isVisible()));
+  await page.evaluate(()=>{
+   const e=new Event('beforeinstallprompt',{cancelable:true});
+   e.prompt=async()=>{window.qaInstallPrompted=true;};e.userChoice=Promise.resolve({outcome:'accepted'});
+   window.dispatchEvent(e);window.qaInstallPrevented=e.defaultPrevented;
+  });
+  assert.equal(await page.evaluate(()=>window.qaInstallPrevented),true);
+  assert.ok(await page.locator('#wenareInstallButton').isVisible());
+  await page.locator('#wenareInstallButton').click();
+  assert.equal(await page.evaluate(()=>window.qaInstallPrompted),true);
+  await page.evaluate(()=>window.dispatchEvent(new Event('appinstalled')));
+  assert.ok(!(await page.locator('#wenareInstallSettings').isVisible()));
+  await page.locator('#closeSettings').click();
   console.log(name+' PWA_COMMANDS_OK: shared branded glyph, accessible 44 px button, confirmation effect');
  }finally{await ctx.close();}
 }
