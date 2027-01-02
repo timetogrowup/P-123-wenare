@@ -31,7 +31,7 @@ test('static client references and service worker preserve version and SVG shape
  assert.match(index,/viewBox="29 0 142 184"/);
  assert.match(index,/wenare-logo\.js\?v=65/);
  assert.match(index,/teleportation\.css\?v=64/);
- assert.match(sw,/wenare-shell-v66-/);
+ assert.match(sw,/wenare-shell-v67-/);
  assert.match(sw,/wenare-logo\.js\?v=65/);
  assert.match(sw,/teleportation\.css\?v=64/);
  assert.doesNotMatch(css,/wenare-teleport-shake/);
