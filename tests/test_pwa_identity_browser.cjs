@@ -1,11 +1,32 @@
 'use strict';
 const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('node:os'),path=require('node:path');
 const {chromium,webkit}=require('playwright');
+const http=require('node:http');
 const {fixture}=require('./test_teleportation_browser.cjs');
 const name=process.env.MMI_BROWSER||'chromium',base=process.env.MMI_BASE_URL||'http://127.0.0.1:8765/';
 const brand=require('../brand-config.js'),shell='wenare-shell-v65-'+brand.revision;
 const preference='electro',favorite=JSON.stringify([{id:'qa-v63',lat:48.892,lon:2.238,label:'Mon lieu',labelKind:'named'}]);
+// WebKit's emulated offline reload failed twice with an internal navigation
+// error even while the worker was activated. Test actual origin unavailability
+// on an independent HTTP origin, rather than weakening the offline assertions.
+async function isolatedOrigin(){
+ const root=path.resolve(__dirname,'..');
+ const types={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.json':'application/json','.webmanifest':'application/manifest+json','.svg':'image/svg+xml','.png':'image/png','.gz':'application/gzip','.md':'text/plain; charset=utf-8'};
+ const server=http.createServer((req,res)=>{
+  let file;try{const pathname=decodeURIComponent(new URL(req.url,'http://127.0.0.1').pathname);file=path.resolve(root,'.'+pathname);if(file===root)file=path.join(root,'index.html');if(!file.startsWith(root+path.sep))throw Error('outside root');}catch{res.writeHead(400);res.end();return;}
+  fs.stat(file,(error,stat)=>{if(error||!stat.isFile()){res.writeHead(404);res.end();return;}
+   res.writeHead(200,{'Content-Type':types[path.extname(file)]||'application/octet-stream','Content-Length':stat.size,'Cache-Control':'no-store'});
+   if(req.method==='HEAD'){res.end();return;}const stream=fs.createReadStream(file);stream.on('error',()=>res.destroy());res.on('close',()=>stream.destroy());stream.pipe(res);
+  });
+ });
+ await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(0,'127.0.0.1',resolve);});
+ const url='http://127.0.0.1:'+server.address().port+'/';
+ const stop=async()=>{if(!server.listening)return;await new Promise((resolve,reject)=>{server.close(error=>error?reject(error):resolve());server.closeAllConnections();});};
+ return {url,stop};
+}
 async function migration(browser){
+ const isolated=name==='webkit'?await isolatedOrigin():null;
+ const base=isolated?.url||process.env.MMI_BASE_URL||'http://127.0.0.1:8765/';
  // An installed PWA runs in a persistent browser profile, not an ephemeral
  // context. Exercise WebKit with its own throwaway disk-backed profile.
  const opts={viewport:{width:390,height:844},serviceWorkers:'allow',reducedMotion:'reduce'};
@@ -90,14 +111,18 @@ async function migration(browser){
    const cached=await (await caches.open(shell)).match(base);
    return !!cached&&cached.ok;
   },{shell,base},{timeout:45000});
-  await ctx.setOffline(true);
+  if(isolated){
+   await isolated.stop();
+   await assert.rejects(fetch(base,{cache:'no-store'}),'isolated origin must be unreachable before reloading');
+   console.log(name+' PWA_ORIGIN_UNREACHABLE: HTTP server stopped; checking service worker navigation');
+  }else await ctx.setOffline(true);
   await page.reload({waitUntil:'domcontentloaded'});
   assert.equal(await page.title(),brand.appName);
   assert.equal(await page.locator('#wenareNameSignal').innerText(),brand.appName);
   assert.equal(await page.evaluate(()=>WenareBrand.signature),brand.signature);
   assert.equal(await page.evaluate(()=>localStorage.getItem('wenare-teleportation-favorites-v1')),favorite);
   console.log(name+' PWA_INSTALLATION_OK: standalone manifest, actual cache activation/assets, preserved prior localStorage, IndexedDB and business cache, reload'+(name==='chromium'?', CDP installability no errors':''));
- }finally{await ctx.close();if(profile)fs.rmSync(profile,{recursive:true,force:true});}
+ }finally{await ctx.close();if(isolated)await isolated.stop();if(profile)fs.rmSync(profile,{recursive:true,force:true});}
 }
 async function commands(browser){
  const ctx=await browser.newContext({viewport:{width:390,height:844},serviceWorkers:'block',reducedMotion:'reduce'});
