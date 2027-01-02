@@ -87,10 +87,11 @@ test('display uses Paris dates at midnight and Paris offsets across the clock ch
 });
 
 test('the new shell caches all versioned scripts and styles referenced by the page',async()=>{
- let installer,files,work;
- const self={addEventListener(name,handler){if(name==='install')installer=handler;}};
- const caches={open:async()=>({addAll:async assets=>{files=assets;}})};
- vm.runInNewContext(fs.readFileSync('sw.js','utf8'),{self,caches});
+ let installer,files,work;const scope='https://test.invalid/app/';
+ const self={registration:{scope},addEventListener(name,handler){if(name==='install')installer=handler;}};
+ const cache={addAll:async assets=>{files=assets.map(asset=>'./'+asset.url.slice(scope.length));},match:async request=>{const name=new URL(request.url).pathname.slice('/app/'.length)||'index.html';return new Response(fs.readFileSync(name));}};
+ const caches={open:async()=>cache,delete:async()=>{}};
+ vm.runInNewContext(fs.readFileSync('sw.js','utf8'),{self,caches,URL,Request,Response,crypto:require('node:crypto').webcrypto});
  installer({waitUntil(promise){work=promise;}});
  await work;
  const html=fs.readFileSync('index.html','utf8');
