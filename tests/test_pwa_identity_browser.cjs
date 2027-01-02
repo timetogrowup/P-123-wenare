@@ -80,6 +80,16 @@ async function migration(browser){
   assert.equal(await page.evaluate(()=>localStorage.getItem('wenare-teleportation-favorites-v1')),favorite);
   assert.equal(await page.evaluate(async(url)=>await (await (await caches.open('wenare-qa-metier')).match(url))?.text(),metierURL),'data');
   assert.match(await page.evaluate(async(url)=>await (await (await caches.open('wenare-qa-metier')).match(url))?.text(),networkURL),/QA v63 seed/);
+  // Offline navigation is meaningful only once this document is actually
+  // controlled by the activated candidate worker, not merely registered.
+  await page.waitForFunction(async({shell,base})=>{
+   const registration=await navigator.serviceWorker.getRegistration();
+   const controller=navigator.serviceWorker.controller;
+   if(!controller||controller.state!=='activated'||controller.scriptURL!==registration?.active?.scriptURL)return false;
+   if(!(await caches.keys()).includes(shell))return false;
+   const cached=await (await caches.open(shell)).match(base);
+   return !!cached&&cached.ok;
+  },{shell,base},{timeout:45000});
   await ctx.setOffline(true);
   await page.reload({waitUntil:'domcontentloaded'});
   assert.equal(await page.title(),brand.appName);
