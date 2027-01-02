@@ -2,6 +2,7 @@ const assert=require('node:assert/strict');
 const {chromium,webkit}=require('playwright');
 const {fixture,defense}=require('./test_teleportation_browser.cjs');
 const browserName=process.env.MMI_BROWSER||'chromium';
+const brand=require('../brand-config.js');
 const config={serviceWorkers:'block',reducedMotion:'no-preference'};
 async function testOpening(browser,viewport){
  const context=await browser.newContext({...config,viewport});
@@ -45,15 +46,16 @@ async function testOpening(browser,viewport){
   const layouts=opening.filter(f=>f.layout).map(f=>f.layout);
   assert.ok(layouts.length>0,'complete signature visible before docking');
   for(const a of layouts){
-   assert.deepEqual(a.labels,['VAYAORA','IN','PARIS']);
-   assert.ok(a.fonts[0]>a.fonts[2]&&a.fonts[2]>a.fonts[1]);
+   assert.deepEqual(a.labels,[brand.editionCity,'by',brand.appName]);
+   assert.ok(a.fonts.every(n=>n>=12));
+   if(brand.editionCity.length<=6&&brand.appName.length<=6)assert.ok(a.fonts[0]>a.fonts[2]&&a.fonts[2]>a.fonts[1]);
    assert.ok(a.fits&&a.separate,JSON.stringify(a));
    assert.ok(Math.max(...a.centers)-Math.min(...a.centers)<3,JSON.stringify(a));
   }
   assert.ok(docking.some(f=>f.opacity>0&&f.opacity<1),'signature fades together');
   assert.ok(docking.at(-1).opacity<.01);
-  assert.equal(await page.title(),'VAYAORA');
-  assert.equal(await page.locator('#wenareNameSignal').innerText(),'VAYAORA');
+  assert.equal(await page.title(),brand.appName);
+  assert.equal(await page.locator('#wenareNameSignal').innerText(),brand.appName);
   const first=docking[0],last=docking.at(-1);
   assert.ok(first.ratio>2);
   assert.ok(Math.abs(last.dx)<2&&Math.abs(last.dy)<2&&Math.abs(last.ratio-1)<.05,JSON.stringify(last));
@@ -87,6 +89,6 @@ async function testOpening(browser,viewport){
     assert.deepEqual(errors,[]);
    }finally{await context.close();}
   }
-  console.log(browserName+' LOGO_BROWSER_OK: continuous materialization/docking, 3 viewports, VAYAORA/IN/PARIS signature and branding, stationary/animated mark, reduced motion, skip, hidden, pagehide and no replay.');
+  console.log(browserName+' LOGO_BROWSER_OK: continuous materialization/docking, 3 viewports, configured signature and branding, stationary/animated mark, reduced motion, skip, hidden, pagehide and no replay.');
  }finally{await browser.close();}
 })().catch(error=>{console.error(error);process.exitCode=1;});

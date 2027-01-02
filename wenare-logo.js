@@ -1,19 +1,19 @@
-/* WENARE-LOGO-001 / VAYAORA: presentation only. The existing teleportation state owns the header. */
+/* WENARE-LOGO-001: presentation only. The existing teleportation state owns the header. */
 (function(root,factory){
  'use strict';
- const api=factory();
+ const api=factory(typeof module==='object'&&module.exports?require('./brand-config.js'):root?.WenareBrand);
  if(typeof module==='object'&&module.exports)module.exports=api;
  else if(root?.document){root.WenareLogoMotion=api;api.start(root);}
-})(typeof window==='object'?window:null,function(){
+})(typeof window==='object'?window:null,function(brand){
  'use strict';
  const SVG='http://www.w3.org/2000/svg';
  const MATERIALIZE_MS=4100,DOCK_MS=1150,MAX_MS=6500;
- const BRAND='VAYAORA',EDITION='PARIS';
+ const BRAND=brand?.appName,EDITION=brand?.editionCity;
  const LARGE={x:0,y:0,w:200,h:276},SMALL={x:29,y:0,w:142,h:184};
  const SIGNATURE=[
-  {label:BRAND,y:211,size:29,weight:700,spacing:2.6,fill:'#087f8c'},
-  {label:'IN',y:235,size:15,weight:500,spacing:3.2,fill:'#133b50'},
-  {label:EDITION,y:260,size:23,weight:700,spacing:3,fill:'#133b50'}
+  {label:EDITION,y:211,size:29,weight:700,spacing:2.6,fill:'#087f8c'},
+  {label:'by',y:235,size:15,weight:500,spacing:3.2,fill:'#133b50'},
+  {label:BRAND,y:260,size:23,weight:700,spacing:3,fill:'#133b50'}
  ];
  const clamp=x=>Math.max(0,Math.min(1,x));
  const smooth=x=>{x=clamp(x);return x*x*(3-2*x);};
@@ -44,7 +44,7 @@
  }
  function start(w){
   const doc=w.document,header=doc.getElementById('wenareHeader'),small=header?.querySelector('#wenareLogoSignal .wenare-mark');
-  if(!small||header.dataset.logoOpened)return false;
+  if(!brand||!small||header.dataset.logoOpened)return false;
   header.dataset.logoOpened='true';
   const media=w.matchMedia('(prefers-reduced-motion: reduce)');
   if(media.matches||doc.hidden||typeof w.requestAnimationFrame!=='function')return false;
@@ -62,7 +62,7 @@
   const set=(el,key,value)=>el.setAttribute(key,String(value));
   try{
    overlay=doc.createElement('div');overlay.id='wenareOpening';overlay.className='wenare-opening';overlay.dataset.phase=phase;
-   large=small.cloneNode(true);large.setAttribute('class','wenare-opening-mark');large.setAttribute('viewBox',[LARGE.x,LARGE.y,LARGE.w,LARGE.h].join(' '));
+   large=small.cloneNode(true);large.setAttribute('class','wenare-opening-mark');large.setAttribute('aria-hidden','false');large.setAttribute('role','img');large.setAttribute('aria-label',brand.signature);large.setAttribute('viewBox',[LARGE.x,LARGE.y,LARGE.w,LARGE.h].join(' '));
    const clip=large.querySelector('clipPath');clip.id='wenare-opening-pin-clip';
    large.querySelector('.wenare-logo-inside').setAttribute('clip-path','url(#wenare-opening-pin-clip)');
    const revealClip=doc.createElementNS(SVG,'clipPath'),reveal=doc.createElementNS(SVG,'rect');
@@ -105,6 +105,18 @@
     raf=w.requestAnimationFrame(move);
    }
    render(0);doc.body.append(overlay);
+   // Measure actual SVG text, retaining the full label even for long deployments.
+   for(const [i,text] of [...(word.children||[])].entries()){
+    if(typeof text.getComputedTextLength!=='function')continue;
+    const length=text.getComputedTextLength();
+    if(length>180){
+     set(text,'letter-spacing',0);
+     const natural=text.getComputedTextLength();
+     const size=Math.max(12,Math.floor(SIGNATURE[i].size*180/natural));
+     set(text,'font-size',size);
+     if(text.getComputedTextLength()>180){set(text,'textLength',180);set(text,'lengthAdjust','spacingAndGlyphs');}
+    }
+   }
    listen(overlay,'click',event=>{event.preventDefault();event.stopPropagation();finish();});
    listen(doc,'focusin',event=>{if(!overlay.contains(event.target))finish();});
    listen(doc,'keydown',event=>{if(event.key==='Escape'){event.preventDefault();finish();}});
