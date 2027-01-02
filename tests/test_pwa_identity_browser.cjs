@@ -69,7 +69,13 @@ async function migration(browser){
   await page.addInitScript(()=>{navigator.geolocation.getCurrentPosition=(_ok,err)=>err({code:1});});
   await page.goto(base,{waitUntil:'domcontentloaded'});
   await page.waitForFunction(name=>document.querySelector('#wenareNameSignal')?.textContent===name,brand.appName);
-  await page.waitForFunction(async(shell)=>{const r=await navigator.serviceWorker.getRegistration();return !!r?.active && (await caches.keys()).includes(shell)&&!(await caches.keys()).includes('wenare-shell-v64');},shell,{timeout:45000});
+  await page.waitForFunction(async(shell)=>{
+   const r=await navigator.serviceWorker.getRegistration();
+   const controller=navigator.serviceWorker.controller;
+   if(!controller||controller.state!=='activated'||controller.scriptURL!==r?.active?.scriptURL||r.active.state!=='activated')return false;
+   const keys=await caches.keys();
+   return keys.includes(shell)&&!keys.includes('wenare-shell-v64');
+  },shell,{timeout:45000});
   console.log(name+' PWA_WITNESS_AFTER_SW '+JSON.stringify(await witness()));
   const checks=await page.evaluate(async({metierURL,networkURL,shellName,revision})=>{
    const r=await navigator.serviceWorker.ready;
