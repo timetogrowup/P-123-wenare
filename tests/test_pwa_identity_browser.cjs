@@ -1,19 +1,24 @@
 'use strict';
 const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('node:os'),path=require('node:path');
 const {chromium,webkit}=require('playwright');
+const {createHash}=require('node:crypto');
 const http=require('node:http');
 const {fixture}=require('./test_teleportation_browser.cjs');
 const name=process.env.MMI_BROWSER||'chromium',base=process.env.MMI_BASE_URL||'http://127.0.0.1:8765/';
-const brand=require('../brand-config.js'),shell='wenare-shell-v66-'+brand.revision;
+const brand=require('../brand-config.js'),shell=fs.readFileSync('sw.js','utf8').match(/const CACHE='([^']+)'/)[1];
 const preference='electro',favorite=JSON.stringify([{id:'qa-v63',lat:48.892,lon:2.238,label:'Mon lieu',labelKind:'named'}]);
 // WebKit's emulated offline reload failed twice with an internal navigation
 // error even while the worker was activated. Test actual origin unavailability
 // on an independent HTTP origin, rather than weakening the offline assertions.
 async function isolatedOrigin(){
- const root=path.resolve(__dirname,'..');
+ const root=path.resolve(__dirname,'..'),overrides=new Map();
  const types={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.json':'application/json','.webmanifest':'application/manifest+json','.svg':'image/svg+xml','.png':'image/png','.gz':'application/gzip','.md':'text/plain; charset=utf-8'};
  const server=http.createServer((req,res)=>{
   let file;try{const pathname=decodeURIComponent(new URL(req.url,'http://127.0.0.1').pathname);file=path.resolve(root,'.'+pathname);if(file===root)file=path.join(root,'index.html');if(!file.startsWith(root+path.sep))throw Error('outside root');}catch{res.writeHead(400);res.end();return;}
+  if(overrides.has(file)){
+   const body=Buffer.from(overrides.get(file));res.writeHead(200,{'Content-Type':types[path.extname(file)]||'application/octet-stream','Content-Length':body.length,'Cache-Control':'no-store'});
+   res.end(req.method==='HEAD'?undefined:body);return;
+  }
   fs.stat(file,(error,stat)=>{if(error||!stat.isFile()){res.writeHead(404);res.end();return;}
    res.writeHead(200,{'Content-Type':types[path.extname(file)]||'application/octet-stream','Content-Length':stat.size,'Cache-Control':'no-store'});
    if(req.method==='HEAD'){res.end();return;}const stream=fs.createReadStream(file);stream.on('error',()=>res.destroy());res.on('close',()=>stream.destroy());stream.pipe(res);
@@ -22,7 +27,7 @@ async function isolatedOrigin(){
  await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(0,'127.0.0.1',resolve);});
  const url='http://127.0.0.1:'+server.address().port+'/';
  const stop=async()=>{if(!server.listening)return;await new Promise((resolve,reject)=>{server.close(error=>error?reject(error):resolve());server.closeAllConnections();});};
- return {url,stop};
+ return {url,stop,set:(name,content)=>overrides.set(path.join(root,name),content)};
 }
 async function migration(browser){
  const isolated=name==='webkit'?await isolatedOrigin():null;
@@ -39,7 +44,7 @@ async function migration(browser){
   // Real HTTP seed document from the candidate repository. Test both a synthetic
   // response and a real network response, before any service worker is registered.
   const seedURL=new URL('tests/pwa_identity_seed.html',base).href;
-  const oldShell='wenare-shell-v65-'+brand.revision;
+  const oldShell='wenare-shell-v66-'+brand.revision;
   const oldURL=new URL('old-shell-probe',base).href,metierURL=new URL('qa-metier-probe',base).href;
   const networkURL=new URL('tests/pwa_identity_seed.html?qa=network',base).href;
   await page.goto(seedURL);
@@ -132,6 +137,50 @@ async function migration(browser){
   console.log(name+' PWA_INSTALLATION_OK: standalone manifest, actual cache activation/assets, preserved prior localStorage, IndexedDB and business cache, reload'+(name==='chromium'?', CDP installability no errors':''));
  }finally{await ctx.close();if(isolated)await isolated.stop();if(profile)fs.rmSync(profile,{recursive:true,force:true});}
 }
+// Serve two coherent generations on one real origin. Exercise the actual
+// waiting-worker protocol, without changing Android installation metadata.
+async function automaticUpdate(browser){
+ const server=await isolatedOrigin(),profile=name==='webkit'?fs.mkdtempSync(path.join(os.tmpdir(),'pwa-update-')):null;
+ const options={viewport:{width:390,height:844},serviceWorkers:'allow',reducedMotion:'reduce'};
+ const ctx=profile?await webkit.launchPersistentContext(profile,{...options,headless:true}):await browser.newContext(options);
+ try{
+  await ctx.addInitScript(()=>{navigator.geolocation.getCurrentPosition=(_ok,err)=>err({code:1});});
+  await ctx.route('**/*',r=>new URL(r.request().url()).origin===new URL(server.url).origin?r.continue():r.abort());
+  const page=await ctx.newPage();await page.goto(server.url,{waitUntil:'domcontentloaded'});
+  await page.waitForFunction(()=>navigator.serviceWorker.controller?.state==='activated',{},{timeout:45000});
+  const oldVersion=await page.locator('meta[name=wenare-client-version]').getAttribute('content');
+  assert.match(oldVersion,/^67-/);
+  await page.evaluate(favorite=>localStorage.setItem('wenare-teleportation-favorites-v1',favorite),favorite);
+  // Modal and a second scoped window must prevent the update from taking over.
+  await page.locator('#openSettings').click();await page.locator('#settingsDialog').waitFor();
+  const second=await ctx.newPage();await second.goto(server.url,{waitUntil:'domcontentloaded'});
+  await page.bringToFront();
+  const original=fs.readFileSync('index.html','utf8'),nextVersion='68-qaautomatic',next=original.replace(oldVersion,nextVersion);
+  assert.notEqual(next,original);
+  const oldHash=createHash('sha256').update(original).digest('hex'),newHash=createHash('sha256').update(next).digest('hex');
+  const currentWorker=fs.readFileSync('sw.js','utf8'),nextShell='wenare-shell-v68-qaautomatic';
+  const nextWorker=currentWorker.replace(shell,nextShell).replace(oldHash,newHash);
+  assert.notEqual(nextWorker,currentWorker);assert.ok(nextWorker.includes(newHash));
+  server.set('index.html',next);server.set('sw.js',nextWorker);
+  // Wait past check cooldown, then the production online listener discovers
+  // the candidate; no direct registration.update or skipWaiting from the QA.
+  await page.waitForTimeout(5500);
+  await page.evaluate(()=>window.dispatchEvent(new Event('online')));
+  await page.waitForFunction(async()=>!!(await navigator.serviceWorker.getRegistration())?.waiting,{},{timeout:45000});
+  assert.equal(await page.locator('meta[name=wenare-client-version]').getAttribute('content'),oldVersion);
+  await page.locator('#closeSettings').click();
+  await page.waitForTimeout(25500);
+  assert.equal(await page.locator('meta[name=wenare-client-version]').getAttribute('content'),oldVersion,'multiple windows must defer replacement');
+  assert.ok(await page.evaluate(async()=>!!(await navigator.serviceWorker.getRegistration())?.waiting));
+  await second.close();await page.bringToFront();
+  await page.waitForFunction(version=>document.querySelector('meta[name=wenare-client-version]')?.content===version,nextVersion,{timeout:45000});
+  assert.equal(await page.evaluate(()=>localStorage.getItem('wenare-teleportation-favorites-v1')),favorite);
+  assert.equal(await page.title(),brand.appName);
+  assert.ok(await page.evaluate(async name=>(await caches.keys()).includes(name),nextShell));
+  assert.ok(!(await page.evaluate(async name=>(await caches.keys()).includes(name),shell)));
+  console.log(name+' PWA_AUTO_UPDATE_OK: detected by online event, verified candidate, deferred modal/multiple windows, automatic reload and retained favorite');
+ }finally{await ctx.close();await server.stop();if(profile)fs.rmSync(profile,{recursive:true,force:true});}
+}
 async function commands(browser){
  const ctx=await browser.newContext({viewport:{width:390,height:844},serviceWorkers:'block',reducedMotion:'reduce'});
  try{
@@ -165,4 +214,4 @@ async function commands(browser){
   console.log(name+' PWA_COMMANDS_OK: shared branded glyph, accessible 44 px button, confirmation effect');
  }finally{await ctx.close();}
 }
-(async()=>{const browser=await ({chromium,webkit}[name]).launch({headless:true,...(process.env.MMI_EXECUTABLE?{executablePath:process.env.MMI_EXECUTABLE}:{})});try{await commands(browser);await migration(browser);}finally{await browser.close();}})().catch(e=>{console.error(e);process.exitCode=1;});
+(async()=>{const browser=await ({chromium,webkit}[name]).launch({headless:true,...(process.env.MMI_EXECUTABLE?{executablePath:process.env.MMI_EXECUTABLE}:{})});try{await commands(browser);await migration(browser);await automaticUpdate(browser);}finally{await browser.close();}})().catch(e=>{console.error(e);process.exitCode=1;});
