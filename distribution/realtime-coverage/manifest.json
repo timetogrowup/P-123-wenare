@@ -1,8 +1,8 @@
 {
-  "generation": "20270102T164217473928Z-342e5d8324d9",
+  "generation": "20270102T171506076226Z-342e5d8324d9",
   "sourceSha256": "342e5d8324d9282ab64beaa1bdbe21bed1e3cff1f8f13a461c41a56ddd75e7d9",
   "metroNetworkSha256": "f95fdd0994c2bc8cf3c621d95bbbc7575f1eb73b24cdacfe2c6382478879f6ab",
-  "regionalIndexSha256": "2ec04d6c67106116a825fcea51c11b085b77e54b351dc7a5f1c3f3bc0309eafa",
+  "regionalIndexSha256": "48ed0376413bfe880f1f9b176f4943e24f1f5af56010089a62b0947c47bdeebd",
   "validFromUtc": "2027-01-01T23:00:00+00:00",
   "validUntilUtc": "2027-01-05T23:00:00+00:00",
   "lines": 2125,
@@ -55,7 +55,7 @@
     }
   },
   "file": "lignes.csv.gz",
-  "sha256": "fd84234268ae0e5900774d6fac72883672427fe7a260db02e96aba817d83da8d",
+  "sha256": "12b2ad5fae815a72d0d34e2afeaab94f27c7b5f22ff56dfaf01e89d59025290e",
   "historicalEvidence": "docs/temps-reel/registre-lignes-20261124T133205920626Z.csv.gz",
   "scope": "Inventaire des horaires et preuves historiques publiées. L’ouverture et les observations voyageurs figurent au suivi continu."
 }
