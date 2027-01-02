@@ -1,5 +1,6 @@
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs');
-const L=require('../wenare-logo.js');
+const L=require('../wenare-logo.js'),brand=require('../brand-config.js');
+const htmlName=brand.appName.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#x27;');
 function close(a,b,msg){assert.ok(Math.abs(a-b)<1e-8,msg+': '+a+' != '+b)}
 test('materialization reveals character gradually and clears waves after completion',()=>{
  const start=L.material(0),last=L.material(1);
@@ -28,10 +29,10 @@ test('static client references and service worker preserve version and SVG shape
  const index=fs.readFileSync('index.html','utf8'),sw=fs.readFileSync('sw.js','utf8'),css=fs.readFileSync('teleportation.css','utf8');
  assert.equal((index.match(/id="wenare-logo-pin-clip"/g)||[]).length,1);
  assert.match(index,/viewBox="29 0 142 184"/);
- assert.match(index,/wenare-logo\.js\?v=63/);
+ assert.match(index,/wenare-logo\.js\?v=65/);
  assert.match(index,/teleportation\.css\?v=64/);
- assert.match(sw,/wenare-shell-v64/);
- assert.match(sw,/wenare-logo\.js\?v=63/);
+ assert.match(sw,/wenare-shell-v65-/);
+ assert.match(sw,/wenare-logo\.js\?v=65/);
  assert.match(sw,/teleportation\.css\?v=64/);
  assert.doesNotMatch(css,/wenare-teleport-shake/);
  assert.match(css,/prefers-reduced-motion: reduce/);
@@ -57,7 +58,7 @@ test('controller starts once, runs through both phases, clears all listeners and
  const m=mock();assert.equal(L.start(m.win),true);assert.equal(L.start(m.win),false);
  const overlay=m.body.children[0];assert.equal(overlay.dataset.phase,'materialization');
  const word=m.large.children.find(e=>e.attrs.class==='wenare-opening-word');
- assert.deepEqual(word.children.map(e=>e.textContent),['VAYAORA','IN','PARIS']);
+ assert.deepEqual(word.children.map(e=>e.textContent),[brand.editionCity,'by',brand.appName]);
  assert.deepEqual(word.children.map(e=>e.attrs.y),['211','235','260']);
  assert.equal(word.attrs.opacity,'0');
  for(let i=0;i<300&&overlay.dataset.phase!=='docking';i++)m.step();
@@ -86,21 +87,28 @@ test('skip, reduced motion change, page hide, resize during docking, and safety 
  }
 });
 
-test('VAYAORA is the displayed brand without renaming technical identifiers or PWA identity',()=>{
+test('configured name is the displayed brand without renaming technical identifiers or PWA identity',()=>{
  const index=fs.readFileSync('index.html','utf8'),manifest=JSON.parse(fs.readFileSync('manifest.webmanifest','utf8'));
- assert.match(index,/<title>VAYAORA<\/title>/);
- assert.match(index,/id="wenareNameSignal">VAYAORA</);
- assert.equal(manifest.name,'VAYAORA');assert.equal(manifest.short_name,'VAYAORA');
+ assert.ok(index.includes('<title>'+htmlName+'</title>'));
+ assert.ok(index.includes('id="wenareNameSignal">'+htmlName+'<'));
+ assert.match(index,/#wenareNameSignal\s*\{\s*text-transform:\s*none;/);
+ assert.equal(manifest.name,brand.appName);assert.equal(manifest.short_name,brand.appName);
  assert.equal(manifest.start_url,'./');assert.equal(manifest.scope,'./');assert.equal(manifest.id,undefined);
  assert.ok(manifest.icons.some(i=>i.src==='icon.svg'));
  assert.equal(manifest.display,'standalone');
- assert.deepEqual(L.SIGNATURE.map(l=>l.label),['VAYAORA','IN','PARIS']);
- assert.equal(L.EDITION,'PARIS');assert.equal(L.LARGE.h,276);
+ assert.deepEqual(L.SIGNATURE.map(l=>l.label),[brand.editionCity,'by',brand.appName]);
+ assert.equal(L.EDITION,brand.editionCity);assert.equal(L.LARGE.h,276);
  assert.ok(L.SIGNATURE[0].size>L.SIGNATURE[2].size&&L.SIGNATURE[2].size>L.SIGNATURE[1].size);
- assert.match(fs.readFileSync('nearby-ui.js','utf8'),/VAYAORA vous localise/);
- assert.match(fs.readFileSync('realtime-ui.js','utf8'),/VAYAORA affiche/);
- assert.match(fs.readFileSync('map-themes.js','utf8'),/VAYAORA · /);
+ assert.match(fs.readFileSync('nearby-ui.js','utf8'),/WenareBrand\?\.appName.*vous localise/);
+ assert.match(fs.readFileSync('realtime-ui.js','utf8'),/brandName\(\)\+' affiche/);
+ assert.match(fs.readFileSync('map-themes.js','utf8'),/brand\?\.appName.* · /);
  assert.match(fs.readFileSync('themes.js','utf8'),/wenare-theme/);
  assert.match(fs.readFileSync('sw.js','utf8'),/wenare-shell-/);
- assert.match(fs.readFileSync('CONFIDENTIALITE.md','utf8'),/Confidentialité — VAYAORA/);
+ assert.ok(fs.readFileSync('CONFIDENTIALITE.md','utf8').startsWith('# Confidentialité — '));
+});
+test('missing brand resource skips the opening rather than displaying a stale brand',()=>{
+ const vm=require('node:vm'),m=mock();
+ vm.runInNewContext(fs.readFileSync('wenare-logo.js','utf8'),{window:m.win});
+ assert.equal(m.body.children.length,0);
+ assert.equal(m.win.WenareLogoMotion.start(m.win),false);
 });
