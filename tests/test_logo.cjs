@@ -91,6 +91,7 @@ test('configured name is the displayed brand without renaming technical identifi
  const index=fs.readFileSync('index.html','utf8'),manifest=JSON.parse(fs.readFileSync('manifest.webmanifest','utf8'));
  assert.ok(index.includes('<title>'+htmlName+'</title>'));
  assert.ok(index.includes('id="wenareNameSignal">'+htmlName+'<'));
+ assert.match(index,/#wenareNameSignal\s*\{\s*text-transform:\s*none;/);
  assert.equal(manifest.name,brand.appName);assert.equal(manifest.short_name,brand.appName);
  assert.equal(manifest.start_url,'./');assert.equal(manifest.scope,'./');assert.equal(manifest.id,undefined);
  assert.ok(manifest.icons.some(i=>i.src==='icon.svg'));

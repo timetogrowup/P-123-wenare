@@ -119,6 +119,7 @@ async function migration(browser){
   await page.reload({waitUntil:'domcontentloaded'});
   assert.equal(await page.title(),brand.appName);
   assert.equal(await page.locator('#wenareNameSignal').innerText(),brand.appName);
+  assert.equal(await page.locator('#wenareNameSignal').evaluate(e=>getComputedStyle(e).textTransform),'none');
   assert.equal(await page.evaluate(()=>WenareBrand.signature),brand.signature);
   assert.equal(await page.evaluate(()=>localStorage.getItem('wenare-teleportation-favorites-v1')),favorite);
   console.log(name+' PWA_INSTALLATION_OK: standalone manifest, actual cache activation/assets, preserved prior localStorage, IndexedDB and business cache, reload'+(name==='chromium'?', CDP installability no errors':''));
